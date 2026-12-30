@@ -1,50 +1,36 @@
-//
-//  FloatingPanel.swift
-//  Switcheroo
-//
-//  Created by Zhenyi Tan on 9/1/25.
-//
-
 import SwiftUI
 
-
-class FloatingPanel<Content: View>: NSPanel {
-
-    init(view: Content) {
-        let hostingView = NSHostingView(rootView: view)
-
-        super.init(
-            contentRect: CGRect(origin: .zero, size: hostingView.fittingSize),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-
+final class FloatingPanel: NSPanel {
+    init(app: AppDelegate) {
+        super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
         isFloatingPanel = true
         level = .floating
-        collectionBehavior.insert(.fullScreenAuxiliary)
-
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         isMovableByWindowBackground = true
-        hidesOnDeactivate = true
+        hidesOnDeactivate = false
         animationBehavior = .utilityWindow
-        contentView = hostingView
+        isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: ProfilePickerView(app: app))
+        host.sizingOptions = []
+        contentView = host
     }
 
-    override func resignMain() {
-        super.resignMain()
-        close()
+    func present(expanded: Bool) {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            let width = min(visible.width - 20, expanded ? 900 : 446)
+            let height = min(visible.height - 20, expanded ? 690 : 372)
+            let anchor = isVisible ? CGPoint(x: frame.midX, y: frame.midY) : mouse
+            let x = min(max(anchor.x - width / 2, visible.minX + 10), visible.maxX - width - 10)
+            let y = min(max(anchor.y - height / 2, visible.minY + 10), visible.maxY - height - 10)
+            setFrame(CGRect(x: x, y: y, width: width, height: height), display: true, animate: isVisible)
+        }
+        NSApp.activate()
+        makeKeyAndOrderFront(nil)
     }
-
-    override var canBecomeKey: Bool {
-        return true
-    }
-
-    override var canBecomeMain: Bool {
-        return true
-    }
-
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

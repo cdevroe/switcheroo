@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "Switcheroo",
+    "version": "1.3.0",
+    "description": "Choose another Safari profile for a tab or link.",
+    "permissions": ["tabs", "nativeMessaging", "contextMenus"],
+    "action": { "default_title": "Open in Another Profile", "default_icon": "icon.png" },
+    "background": { "scripts": ["script.js"], "persistent": false },
+    "commands": {
+        "_execute_action": { "suggested_key": { "mac": "Command+Alt+S" } }
+    }
+}

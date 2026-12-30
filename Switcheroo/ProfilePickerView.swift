@@ -1,107 +1,135 @@
-//
-//  ProfilePickerView.swift
-//  Switcheroo
-//
-//  Created by Zhenyi Tan on 13/11/24.
-//
-
 import SwiftUI
 
+extension View {
+    @ViewBuilder func pickerSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(.regularMaterial, in: shape)
+        }
+    }
+}
+
+struct ProfileIcon: View {
+    let name: String
+    var body: some View {
+        let colors: [Color] = [.indigo, .teal, .pink, .orange, .blue, .purple, .green]
+        let index = name.utf8.reduce(0) { ($0 + Int($1)) % colors.count }
+        let secret = name == SafariRouter.privateName
+        ZStack {
+            Circle().fill((secret ? Color.gray : colors[index]).gradient)
+            if secret { Image(systemName: "eyeglasses") }
+            else { Text(String(name.prefix(1)).uppercased()).font(.headline) }
+        }
+        .foregroundStyle(.white).frame(width: 28, height: 28).accessibilityHidden(true)
+    }
+}
 
 struct ProfilePickerView: View {
-
-    let url: URL
-
-    @State private var profiles = UserDefaults.standard.dictionary(forKey: "profiles") as? [String: String] ?? [:]
-    @State private var selectedIndex = 0
-
+    @ObservedObject var app: AppDelegate
+    @State private var hovered: Int?
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(profiles.sorted(by: <).enumerated()), id: \.element.key) { index, profile in
-                button(with: profile, index: index)
+        VStack(spacing: 12) {
+            if let link = app.current {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 35, height: 35)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(link.source).font(.subheadline).foregroundStyle(.secondary)
+                        Text(link.host).font(.title3.weight(.semibold)).lineLimit(1)
+                    }
+                    Spacer()
+                    if app.queue.count > 1 { Text("+\(app.queue.count - 1)").monospacedDigit() }
+                    Button("Copy URL", systemImage: "doc.on.doc") { app.copyLink() }.help("Copy URL")
+                    Button("Settings", systemImage: "gearshape") { app.showSettings() }.help("Settings")
+                    Button("Dismiss", systemImage: "xmark.circle.fill") { app.dismiss() }.help("Dismiss (Esc)")
+                }.buttonStyle(.plain).labelStyle(.iconOnly)
+                if let preview = app.preview {
+                    PreviewView(preview: preview)
+                } else {
+                    Text(link.url.absoluteString).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.secondary).font(.callout).help(link.url.absoluteString)
+                }
+                if let message = app.error ?? app.scanError {
+                    Text(message).foregroundStyle(.orange).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                if app.profiles.isEmpty {
+                    Spacer()
+                    if app.scanning { ProgressView() }
+                    else {
+                        Button(SafariRouter.allowed() ? "Refresh profiles" : "Allow Safari access") { app.refresh(prompt: true) }
+                            .buttonStyle(.borderedProminent)
+                        Button("Let Safari choose the profile") { app.openNormally() }
+                            .buttonStyle(.link)
+                            .help("Open this link using Safari’s own profile rules")
+                    }
+                    Spacer()
+                } else {
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: app.preview == nil ? 260 : 176))], spacing: 5) {
+                                ForEach(Array(app.profiles.enumerated()), id: \.offset) { index, name in
+                                    profile(name, index: index).id(index)
+                                }
+                            }
+                        }
+                        .onChange(of: app.selected) { _, new in scroll.scrollTo(new) }
+                        .onAppear { scroll.scrollTo(app.selected) }
+                    }
+                    .frame(maxHeight: app.preview == nil ? .infinity : 95)
+                }
+                HStack {
+                    Button {
+                        app.togglePreview()
+                    } label: {
+                        Label(app.preview == nil ? "Preview" : "Hide preview", systemImage: "eye")
+                        Text(app.preview == nil ? "Space" : "⌘P").foregroundStyle(.secondary).font(.caption)
+                    }
+                    Spacer()
+                    if link.handoff?.move == true { Text("Move tab").font(.caption) }
+                    if app.preview == nil && !app.profiles.isEmpty {
+                        Text("↑ ↓  Choose     ↵  Open").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        app.error = nil
+                        app.refresh()
+                    }.labelStyle(.iconOnly).help("Refresh profiles")
+                }
             }
         }
+        .disabled(app.busy)
         .padding(20)
-        .background(.ultraThinMaterial)
-        .cornerRadius(30)
-        .background(
-            KeyDownListener(
-                selectedIndex: $selectedIndex,
-                profiles: profiles.sorted(by: <),
-                url: url,
-                opener: { url, identifier in
-                    openURL(url, inWindowWithIdentifier: identifier)
-                }
-            )
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .pickerSurface()
+        .padding(4)
     }
 
-    private func button(with profile: Dictionary<String, String>.Element, index: Int) -> some View {
-        Button {
-            openURL(url.absoluteString, inWindowWithIdentifier: profile.value)
+    private func profile(_ name: String, index: Int) -> some View {
+        let active = app.selected == index
+        return Button {
+            app.open(index)
         } label: {
-            Text(profile.key)
-                .font(.title)
-                .padding(.horizontal, 30)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
-                .background(selectedIndex == index ? Color(nsColor: .lightGray) : Color.clear)
-                .foregroundColor(selectedIndex == index ? Color.primary : Color.secondary)
+            HStack(spacing: 10) {
+                ProfileIcon(name: name)
+                Text(name).font(.body.weight(.medium)).lineLimit(1).help(name)
+                if app.suggestion == name {
+                    Image(systemName: "sparkles").help("Suggested for this link")
+                }
+                Spacer(minLength: 4)
+                if index < 9 {
+                    Text((app.preview == nil ? "" : "⌘") + "\(index + 1)").font(.callout.monospacedDigit())
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 42)
+            .background(active ? Color.accentColor.opacity(0.20) : Color.primary.opacity(hovered == index ? 0.11 : 0.045),
+                        in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .containerShape(RoundedRectangle(cornerRadius: 10))
-        .onHover { hover in
-            if hover {
-                selectedIndex = index
-            }
-        }
+        .disabled(app.scanning)
+        .onHover { hovering in hovered = hovering ? index : nil }
     }
-
-    private func openURL(_ url: String, inWindowWithIdentifier identifier: String) {
-        let appleScript = """
-        tell application "System Events"
-            set safariRunning to (name of processes) contains "Safari"
-        end tell
-
-        if safariRunning then
-            tell application "Safari"
-                set tabExists to false
-                set windowCount to count windows
-                repeat with x from 1 to windowCount
-                    set firstTabURL to URL of tab 1 of window x
-                    if firstTabURL starts with "\(identifier)" then
-                        set tabExists to true
-                        tell window x
-                            make new tab with properties {URL:"\(url)"}
-                            set current tab to the last tab
-                            activate
-                        end tell
-                        exit repeat
-                    end if
-                end repeat
-                if not tabExists then
-                    make new document with properties {URL:"\(url)"}
-                    activate
-                end if
-            end tell
-        else
-            tell application "Safari"
-                activate
-                open location "\(url)"
-            end tell
-        end if
-        """
-
-        if let scriptObject = NSAppleScript(source: appleScript) {
-            DispatchQueue.global().async {
-                var errorDict: NSDictionary? = nil
-                scriptObject.executeAndReturnError(&errorDict)
-                if let error = errorDict {
-                    print("Error: \(error)")
-                }
-                NSApplication.shared.terminate(nil)
-            }
-        }
-    }
-
 }

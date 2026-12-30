@@ -1,30 +1,74 @@
-# Switcheroo - Little Arc for Safari
+# Switcheroo
 
-Switcheroo is an open source macOS app that can be set as your default browser. When clicking a link from a third-party app (such as Slack or Mail) Switcheroo allows you to choose which Safari Profile you’d like a link to open in.
+Choose which Safari profile gets a link from Mail, Slack, Messages, or another Mac app. Press Space to read a page in a temporary window. Press Escape to dismiss it.
+
+This branch contains the **1.3.0 development build**, modified December 30, 2026. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
+
+## Set up
+
+1. Use macOS 14 or later with at least two Safari profiles. Open Switcheroo from Applications. Its menu bar icon opens settings, history, or a link from the clipboard.
+2. Click **Allow Safari access**. On macOS 27.3 or later, allow Switcheroo to control Safari under Privacy & Security → System & App Protection Override. On earlier versions look under Accessibility or Device Control and Data Access. Click **Refresh** in Switcheroo.
+3. Click **Try a link**, choose a profile, and allow Automation of Safari when macOS prompts. Confirm that example.com lands in the expected window.
+4. For window reuse and tab switching, open **Safari Extensions…** and enable Switcheroo in each regular profile you want to use. Check Safari → Settings → Profiles → Extensions. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
+5. Choose Switcheroo as your default web browser in System Settings → Desktop & Dock when ready. Some apps open links directly or use an embedded browser and bypass this setting.
+
+Upgrading from 1.2 does not modify the old profile settings or close old pinned tabs. Verify routing before removing your own pins. Switching signing teams can require macOS to ask for access again.
+
+## Using the picker
+
+- Use ↑ and ↓ with Return, or 1–9, to open a link. Hold Option when opening the original link to bypass automatic actions. Incoming links wait in order.
+- Space opens a separate, nonpersistent WebKit session. Use ⌘P to toggle it, ⌘1–9 to open the current preview URL, and Escape to dismiss. ⌘C copies the link in the compact picker. A preview contacts the website and does not inherit Safari logins.
+- **Picker first** waits for a choice unless a routing rule opens or suggests a profile. **Preview first** previews unmatched links. **Automatic** previews links matched by Preview rules. Adding a Preview rule selects Automatic.
+- **Rules** match a domain, case-sensitive URL path prefix and/or source app bundle ID. Use an exact host such as github.com, or *.example.org for subdomains. /organization/ matches paths beginning with that prefix. The first matching rule wins. When macOS does not report the source app, app-specific rules cannot match.
+- **History** is off by default. If enabled, up to 500 URLs, times, source apps and outcomes are kept in local preferences for 1, 7 or 30 days. Exclusions include subdomains. Three consistent manual choices for the same host and source produce a suggestion. Turning history off clears it.
+- In Safari use the toolbar button or ⌘⌥S to reopen a page in another profile. Right-click a link to send it to the picker. **Move Tab to Another Profile** on the page requests closure of the original after confirmation. Pinned tabs stay open. Moving transfers the URL only. Unsaved edits and page state cannot transfer.
+
+## How routing works
+
+Switcheroo reads the File menu using macOS Accessibility. It uses the visible profile names and its own colored initials. It requires no Safari database access or Full Disk Access. It can start Safari for discovery. If discovery fails, the picker can still preview, copy, or explicitly let Safari choose.
+
+On the first open, Switcheroo presses the corresponding New Window command. It compares Safari window IDs before and after and sends the URL as an Apple event parameter. With the extension enabled, it briefly puts a random identifier on the new blank page to pair the name with the extension’s Safari profile UUID. The same tab then loads the requested URL. No tab has to stay open.
+
+Subsequent opens send only a request ID to extension instances. The native handler checks the Safari-supplied profile UUID before releasing a URL. An unclaimed request expires into a new-window attempt. If delivery was claimed but no confirmation arrives, check Safari before retrying. Pending messages use the local app group, expire after five minutes and are cleaned on startup and periodically while running.
+
+### Current limitations
+
+- Safari has no public API for opening a URL by profile name. Menu layout, localization, simultaneous window creation, extension suspension, website access and Safari changes can affect routing. Test on your Mac before enabling automatic rules. Reset pairing after renaming or rearranging profiles and review rules if names change.
+- New-window routing is the fallback when pairing is unavailable. Existing-window reuse chooses a normal window in the matching profile. It does not select a specific Tab Group. Private Browsing, when available, always opens a fresh window. A move that cannot be confirmed leaves the original open.
+- Safari may restrict extension access on some pages. If the toolbar command does nothing, check that Switcheroo is enabled for that profile and allowed on the page.
+- Private destinations skip history. Common login and reset URLs bypass automatic routing, preview and history using a heuristic. Other URLs may also contain secrets. Keep history and automatic previews off for sensitive workflows.
+- Liquid Glass is used on macOS 26 and later, with a material background on older releases.
+
+## Development
+
+Use Xcode with the macOS 27.3 SDK or newer. Open Switcheroo.xcodeproj, choose a signing team for both targets and select the Switcheroo scheme. The application and extension need the same team-prefixed app group. If you change identifiers, keep the extension identifier equal to the app identifier followed by .Extension.
+
+Run the fast checks from the repository root with Swift and Node.js 20 or later.
+
+```sh
+swiftc Switcheroo/Bridge.swift Switcheroo/Routing.swift Tests/main.swift -o /tmp/SwitcherooRoutingTests
+/tmp/SwitcherooRoutingTests
+node --test Tests/extension.test.js
+```
+
+The JavaScript tests use a simulated Safari API. Before shipping, test with two actual profiles. Check a cold Safari launch, a closed profile, a second link after pairing, multiple windows, pinned tabs and Tab Groups, permission denial, canceled moves and a renamed profile. Verify that links never go to the last-used profile silently. Check that manual links from two apps have the expected sender and that one-time links wait for a choice.
 
 ## Contributors
 
 - [Zhenyi Tan](https://andadinosaur.com) - [donate](https://andadinosaur.com/tip-jar)
 - [Colin Devroe](https://cdevroe.com) - [donate](https://cdevroe.com/donate)
 
-## Instructions
-
-Currently, setting up existing Safari Profiles in Switcheroo is a bit cumbersome. This set of instructions assumes you have at least 2 Safari Profiles.
-
-1. Open a new tab in an existing Profile (we'll call it Profile A) and navigate to any URL of your choice. E.g. https://github.com/cdevroe/switcheroo and move this tab to the left most pinned tab location and leave it open forever. This URL will be used by Switcheroo to identify which window contains Profile A.
-1. Open Switcheroo's settings window
-1. Type in the name of the Safari Profile A (the name does not need to match what is actually in Safari, the URL is the real identifier currently)
-1. Paste the URL you chose for the left most tab of Safari Profile A
-1. Hit the + button
-1. Repeat for all the Safari Profiles you'd like set up in Switcheroo, be sure to choose a unique URL for each profile.
-1. Set Switcheroo as your default browser in Settings > Desktop & Dock > Default web browser
-
 ## Contributing
 
-- Submit any bugs or feature requests to GitHub issues.
-- Browse GitHub Issues to find a task that needs to be done and assign it to yourself.  
+Report reproducible problems and feature ideas in [GitHub Issues](https://github.com/cdevroe/switcheroo/issues). Include macOS and Safari versions and redact private links and profile names.
 
-## Version History
+## Version history
+
+**1.3.0 — development**
+
+- Safari menu discovery and optional extension pairing
+- Liquid Glass picker, temporary previews and queued links
+- Rules, opt-in local history, profile suggestions and guarded tab moves
 
 **1.2.0 - July 19, 2025**
 - Updated Profile picker UI

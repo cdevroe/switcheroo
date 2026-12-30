@@ -1,0 +1,237 @@
+import Carbon
+import AppKit
+import SafariServices
+
+struct RoutingError: LocalizedError {
+    let detail: String
+    init(_ detail: String) { self.detail = detail }
+    var errorDescription: String? { detail }
+}
+
+private extension AXUIElement {
+    func attribute(_ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(self, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+    var children: [AXUIElement] { attribute("AXChildren") as? [AXUIElement] ?? [] }
+    var label: String { attribute("AXTitle") as? String ?? "" }
+    var entries: [AXUIElement] { children.first?.children ?? [] }
+}
+
+@MainActor
+final class SafariRouter {
+    static let safariID = "com.apple.Safari"
+    static let extensionID = (Bundle.main.bundleIdentifier ?? "") + ".Extension"
+    static let privateName = "Private Browsing"
+    static func allowed(prompt: Bool = false) -> Bool {
+        var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
+        if #available(macOS 27.3, *) {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = safariID
+        }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    private var safari: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: Self.safariID).first
+    }
+    private var pairs = UserDefaults.standard.dictionary(forKey: "pairings") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(pairs, forKey: "pairings") }
+    }
+    func isPaired(_ name: String) -> Bool { pairs[name] != nil }
+    func reset() { pairs = [:] }
+
+    // Read localized menu labels only. No private framework code or Safari databases.
+    private static let labels: [String: String] = {
+        let base = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/Safari.framework/Resources")
+        let languages = UserDefaults(suiteName: safariID)?.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
+        let available = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        let locales = available.filter { $0.hasSuffix(".lproj") }.map { String($0.dropLast(6)) }
+        guard let locale = Bundle.preferredLocalizations(from: locales, forPreferences: languages).first,
+              let data = try? Data(contentsOf: base.appendingPathComponent(locale + ".lproj/Localizable.strings")),
+              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] else { return [:] }
+        return dict
+    }()
+
+    private func destinations() throws -> [(String, AXUIElement)] {
+        guard let safari else { return [] }
+        let app = AXUIElementCreateApplication(safari.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 1)
+        guard let value = app.attribute("AXMenuBar"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return [] }
+        let bar = value as! AXUIElement
+        guard bar.children.count > 2 else { return [] }
+        let file = bar.children[2].entries
+        let template = Self.labels["New %@ Window"] ?? "New %@ Window"
+        let privateTitle = Self.labels["New Private Window"] ?? "New Private Window"
+        let windowTitle = Self.labels["file menu new window item"] ?? "New Window"
+        let windowTitles = [windowTitle, Self.labels["New Window"] ?? "New Window"]
+        var result: [(String, AXUIElement)] = []
+        for item in file {
+            let nested = windowTitles.contains(item.label) ? item.entries : []
+            for target in nested.isEmpty ? [item] : nested {
+                let title = target.label
+                if title == privateTitle {
+                    result.append((Self.privateName, target))
+                } else if let name = Routing.profileName(title, template: template),
+                          !nested.isEmpty || Int(target.attribute("AXMenuItemCmdChar") as? String ?? "") != nil {
+                    result.append((name, target))
+                }
+            }
+        }
+        guard Set(result.map(\.0)).count == result.count else {
+            throw RoutingError("Two Safari destinations share a name. Rename the duplicate profile and refresh.")
+        }
+        return result
+    }
+
+    func discover() async throws -> [String] {
+        guard Self.allowed() else {
+            throw RoutingError("Allow Switcheroo to control Safari, then refresh your profiles.")
+        }
+        if safari == nil {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = false
+            _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Safari.app"), configuration: config)
+        }
+        for _ in 0..<16 {
+            let names = try destinations().map(\.0)
+            if names.contains(where: { $0 != Self.privateName }) {
+                pairs = pairs.filter { names.contains($0.key) }
+                return names.filter { $0 != Self.privateName } + names.filter { $0 == Self.privateName }
+            }
+            try await Task.sleep(for: .milliseconds(125))
+        }
+        throw RoutingError("No profile commands found. Check Safari → File → New Window, create a second profile if needed, then refresh.")
+    }
+
+    private func script(_ source: String, argument: String? = nil) throws -> NSAppleEventDescriptor {
+        guard let script = NSAppleScript(source: source) else { throw RoutingError("Couldn’t prepare the Safari request.") }
+        var error: NSDictionary?
+        let result: NSAppleEventDescriptor
+        if let argument {
+            let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite),
+                                               eventID: AEEventID(kASSubroutineEvent), targetDescriptor: nil,
+                                               returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+            event.setParam(.init(string: "navigate"), forKeyword: AEKeyword(keyASSubroutineName))
+            let params = NSAppleEventDescriptor.list()
+            params.insert(.init(string: argument), at: 1)
+            event.setParam(params, forKeyword: AEKeyword(keyDirectObject))
+            result = script.executeAppleEvent(event, error: &error)
+        } else {
+            result = script.executeAndReturnError(&error)
+        }
+        if let error {
+            if (error[NSAppleScript.errorNumber] as? Int) == -1743 {
+                throw RoutingError("Allow Switcheroo to control Safari in Privacy & Security → Automation.")
+            }
+            throw RoutingError("Safari didn’t confirm the target window. Check Safari before retrying.")
+        }
+        return result
+    }
+
+    private func windowIDs() throws -> [Int] {
+        let list = try script("tell application id \"com.apple.Safari\" to get id of every window")
+        return try (0..<list.numberOfItems).map { index in
+            guard let item = list.atIndex(index + 1), item.int32Value > 0 else {
+                throw RoutingError("Safari returned an unknown window ID. Please retry.")
+            }
+            return Int(item.int32Value)
+        }
+    }
+
+    private func navigate(_ url: URL, window: Int, expected: String? = nil) throws {
+        // Only the numeric ID and an internal UUID are inserted in the script.
+        // The incoming URL is always passed as an Apple event parameter.
+        let check = expected.map { "if URL of current tab of w is not \"\($0)\" then error number -128" } ?? ""
+        _ = try script("""
+        on navigate(destinationURL)
+            tell application id "com.apple.Safari"
+                set w to window id \(window)
+                if id of front window is not \(window) then error number -128
+                if (count of tabs of w) is 0 then error number -128
+                \(check)
+                set URL of current tab of w to destinationURL
+            end tell
+        end navigate
+        """, argument: url.absoluteString)
+    }
+
+    private func notify(_ op: String, id: UUID) {
+        SFSafariApplication.dispatchMessage(withName: op, toExtensionWithIdentifier: Self.extensionID,
+                                             userInfo: ["op": op, "id": id.uuidString]) { _ in }
+    }
+
+    private func reuse(_ url: URL, name: String, bridge: Bridge) async throws -> Bool {
+        guard let profile = pairs[name] else { return false }
+        let request = Bridge.Ticket(kind: "route", profile: profile, url: url)
+        try bridge.put(request)
+        notify("route", id: request.id)
+        for step in 0..<45 {
+            try await Task.sleep(for: .milliseconds(50))
+            let state = bridge.read(request.id)?.kind
+            if state == "opened" {
+                _ = bridge.remove(request.id)
+                safari?.activate()
+                return true
+            }
+            if step == 17, bridge.remove(request.id, route: true) { return false }
+        }
+        throw RoutingError("Safari didn’t confirm the tab. Check the chosen profile before retrying.")
+    }
+
+    func open(_ url: URL, name: String, useExtension: Bool, from source: Bridge.Ticket?) async throws {
+        guard Bridge.web(url), Self.allowed(), safari != nil else { throw RoutingError("Refresh Safari profiles and try again.") }
+        guard try destinations().contains(where: { $0.0 == name }) else {
+            throw RoutingError("This profile is no longer available. Refresh your profiles.")
+        }
+        let bridge = useExtension && name != Self.privateName ? Bridge.shared : nil
+        if let bridge, try await reuse(url, name: name, bridge: bridge) {
+            finishMove(source, name: name)
+            return
+        }
+        let before = Set(try windowIDs())
+        guard let target = try destinations().first(where: { $0.0 == name })?.1,
+              AXUIElementPerformAction(target, kAXPressAction as CFString) == .success else {
+            throw RoutingError("Safari couldn’t open the selected profile. Refresh and try again.")
+        }
+        safari?.activate()
+        for _ in 0..<36 {
+            try await Task.sleep(for: .milliseconds(90))
+            let ids = try windowIDs()
+            let added = Set(ids).subtracting(before)
+            guard added.count <= 1 else { break }
+            guard let window = added.first, ids.first == window else { continue }
+            var expected: String?
+            if let bridge {
+                pairs[name] = nil
+                let ticket = Bridge.Ticket(kind: "pending")
+                if (try? bridge.put(ticket)) != nil {
+                    let marker = "about:blank#switcheroo-" + ticket.id.uuidString
+                    try navigate(URL(string: marker)!, window: window)
+                    expected = marker
+                    for step in 0..<14 {
+                        try await Task.sleep(for: .milliseconds(55))
+                        if step == 0 || step == 6 { notify("pair", id: ticket.id) }
+                        if let reply = bridge.read(ticket.id), reply.kind == "paired", let profile = reply.profile {
+                            pairs = pairs.filter { $0.value != profile }
+                            pairs[name] = profile
+                            break
+                        }
+                    }
+                    _ = bridge.remove(ticket.id)
+                }
+            }
+            try navigate(url, window: window, expected: expected)
+            if expected != nil { finishMove(source, name: name) }
+            return
+        }
+        throw RoutingError("Couldn’t identify one new Safari window. The link is still here.")
+    }
+
+    private func finishMove(_ source: Bridge.Ticket?, name: String) {
+        guard var source, source.move, let original = source.profile, let other = pairs[name], other != original else { return }
+        source.kind = "moved"
+        source.url = nil
+        if let bridge = Bridge.shared, (try? bridge.put(source)) != nil { notify("finish", id: source.id) }
+    }
+}
