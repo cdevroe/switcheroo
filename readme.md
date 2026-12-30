@@ -19,7 +19,10 @@ This branch contains the **1.3.0 development build**, modified December 30, 2026
    - Next to Safari, keep **Ask First** for temporary approval or choose **Always** for ongoing use. Click **Done**. Switcheroo checks for approval for two minutes and tries again when you return. Click **Check again** to request a fresh menu read. If macOS prompts, approve control of Safari.
    - On macOS 27.0–27.2, look for **Device Control and Data Access**. On older systems, look for **Accessibility**. Enable Switcheroo there. Earlier macOS versions offer broader access than the Safari-only option in 27.3.
 3. Click **Try a link** and choose a profile. The first time Switcheroo needs to navigate a new window, macOS may ask separately for **Automation**. Allow Safari. If previously denied, click **Open Automation…**, expand Switcheroo, enable Safari, and try that profile again. Confirm that example.com lands in the expected window.
-4. **Optional.** For window reuse and tab switching, open **Safari Extensions…** and enable Switcheroo in each regular profile you want to use. Check Safari → Settings → Profiles → Extensions. The extension uses tabs, context menus and native messaging. It does not inject page scripts. If Switcheroo is missing from the extension list, you can still use the picker and Preview. Choosing a profile opens a new window.
+4. **Optional.** To reuse windows and switch tabs between profiles, click **Safari Extensions…** in Switcheroo. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
+   - In Safari → Settings → Extensions, click the checkbox beside **Switcheroo** with your mouse or trackpad. Selecting the name only shows details. Safari can reject clicks made by automation.
+   - Check the **Profiles** section of the extension details. If a regular profile is missing, click **Manage Profiles…**, select the profile and check **Switcheroo** in its **Extensions** tab. Use the main Extensions pane for the default profile.
+   - Use **Try a link** to open example.com in the chosen profile. Look for **Paired** in Switcheroo, then try again to check window reuse. The picker and Preview also work without the extension. Unpaired profiles open a new window.
 5. Choose Switcheroo as your default web browser in System Settings → Desktop & Dock when ready. Some apps open links directly or use an embedded browser and bypass this setting.
 
 Upgrading from 1.2 does not modify the old profile settings or close old pinned tabs. Verify routing before removing your own pins. Switching signing teams can require macOS to ask for access again.
@@ -54,6 +57,8 @@ Subsequent opens send only a request ID to extension instances. The native handl
 Edit [Switcheroo.icon](Switcheroo/Switcheroo.icon) in Icon Composer. Its two SVG layers share one glass group. Export the Default macOS appearance at 128 pixels for `Extension/Resources/icon.png` and Default and Dark at 160 pixels for the README. Xcode generates the app’s fallback icon for earlier macOS releases.
 
 Use Xcode with the macOS 27.3 SDK or newer. Open Switcheroo.xcodeproj, choose a signing team for both targets and select the Switcheroo scheme. The application and extension need the same team-prefixed app group. If you change identifiers, keep the extension identifier equal to the app identifier followed by .Extension.
+
+For local testing with Developer ID, sign both targets with the hardened runtime and secure timestamps. Submit the zipped app to Apple with `xcrun notarytool submit`, wait for acceptance, then run `xcrun stapler staple` on the app before installing it. Verify that the notarization log includes both the app and the embedded extension. Launch the installed copy and check Safari → Settings → Extensions. A listing in `pluginkit` alone does not confirm that Safari offers the extension.
 
 Run the fast checks from the repository root with Swift and Node.js 20 or later.
 
