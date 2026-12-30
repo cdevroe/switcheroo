@@ -80,6 +80,17 @@ enum Routing {
         return Array(visits.filter { $0.date >= now.addingTimeInterval(-86400 * Double(days)) }.prefix(500))
     }
 
+    // This is the identifier of Safari's toolbar control, never page content
+    // or a window title. Reject ambiguous or unrecognized controls.
+    static func toolbarProfile(_ identifier: String) -> String? {
+        guard identifier.hasPrefix("TabGroupPickerButton?"),
+              let fields = URLComponents(string: identifier)?.queryItems,
+              !fields.contains(where: { $0.name.lowercased().contains("private") }) else { return nil }
+        let names = fields.filter { $0.name == "Profile" }
+        guard names.count == 1, let value = names.first?.value, !value.isEmpty else { return nil }
+        return value
+    }
+
     static func profileName(_ title: String, template: String) -> String? {
         let parts = template.components(separatedBy: "%@")
         guard parts.count == 2, title.hasPrefix(parts[0]), title.hasSuffix(parts[1]),

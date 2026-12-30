@@ -46,6 +46,7 @@ final class SafariRouter {
     private var pairs = UserDefaults.standard.dictionary(forKey: "pairings") as? [String: String] ?? [:] {
         didSet { UserDefaults.standard.set(pairs, forKey: "pairings") }
     }
+    private(set) var openProfiles: Set<String> = []
     func isPaired(_ name: String) -> Bool { pairs[name] != nil }
     func reset() { pairs = [:] }
 
@@ -62,6 +63,7 @@ final class SafariRouter {
             let names = try await menu.names(pid: pid)
             if names.contains(where: { $0 != Self.privateName }) {
                 pairs = pairs.filter { names.contains($0.key) }
+                openProfiles = await menu.openProfiles(pid: pid).intersection(names).subtracting([Self.privateName])
                 return names.filter { $0 != Self.privateName } + names.filter { $0 == Self.privateName }
             }
             try await Task.sleep(for: .milliseconds(125))
@@ -144,14 +146,48 @@ final class SafariRouter {
         throw RoutingError("Safari didn’t confirm the tab. Check the chosen profile before retrying.")
     }
 
-    func open(_ url: URL, name: String, useExtension: Bool, from source: Bridge.Ticket?) async throws {
+    // Check the exact window before and after reading its Apple event ID.
+    // A focus change must never redirect a link into a different profile.
+    private func reuseWindow(_ url: URL, name: String, pid: pid_t) async throws -> Bool {
+        guard let key = await menu.raiseWindow(name, pid: pid) else { return false }
+        safari?.activate()
+        for _ in 0..<10 {
+            try await Task.sleep(for: .milliseconds(50))
+            guard await menu.confirmWindow(name, key: key, pid: pid) else { continue }
+            guard let id = try windowIDs().first,
+                  await menu.confirmWindow(name, key: key, pid: pid),
+                  safari?.processIdentifier == pid else { return false }
+            _ = try script("""
+            on navigate(destinationURL)
+                tell application id "com.apple.Safari"
+                    if id of front window is not \(id) then error number -128
+                    tell window id \(id)
+                        set newTab to make new tab at end of tabs with properties {URL:destinationURL}
+                        set current tab to newTab
+                    end tell
+                end tell
+            end navigate
+            """, argument: url.absoluteString)
+            return true
+        }
+        return false
+    }
+
+    func open(_ url: URL, name: String, reuseWindows: Bool, useExtension: Bool, from source: Bridge.Ticket?) async throws {
         guard Bridge.web(url), let pid = safari?.processIdentifier else { throw RoutingError("Refresh Safari profiles and try again.") }
         guard try await menu.names(pid: pid).contains(name) else {
             throw RoutingError("This profile is no longer available. Refresh your profiles.")
         }
-        let bridge = useExtension && name != Self.privateName ? Bridge.shared : nil
+        let regular = reuseWindows && name != Self.privateName
+        let bridge = regular && useExtension ? Bridge.shared : nil
         if let bridge, try await reuse(url, name: name, bridge: bridge) {
             finishMove(source, name: name)
+            return
+        }
+        if regular, try await reuseWindow(url, name: name, pid: pid) {
+            openProfiles.insert(name)
+            // A live toolbar match doesn't identify the source extension
+            // instance. Leave its tab open for a move without confirmation.
             return
         }
         let before = Set(try windowIDs())
@@ -184,6 +220,7 @@ final class SafariRouter {
                 }
             }
             try navigate(url, window: window, expected: expected)
+            if regular { openProfiles = await menu.openProfiles(pid: pid) }
             if expected != nil { finishMove(source, name: name) }
             return
         }
@@ -212,6 +249,53 @@ private actor SafariMenu {
               let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] else { return [:] }
         return dict
     }()
+
+    // Limit inspection to Safari's window chrome. Never descend into tabs,
+    // a web view or an accessibility element supplied by a site.
+    private func windows(_ pid: pid_t) -> [AXUIElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1)
+        return app.attribute(kAXWindowsAttribute) as? [AXUIElement] ?? []
+    }
+
+    private func windowKey(_ window: AXUIElement) -> UUID? {
+        guard let identifier = window.attribute(kAXIdentifierAttribute) as? String,
+              identifier.hasPrefix("SafariWindow?"),
+              !identifier.lowercased().contains("private"),
+              let value = URLComponents(string: identifier)?.queryItems?.first(where: { $0.name == "UUID" })?.value,
+              window.attribute(kAXMinimizedAttribute) as? Bool == false else { return nil }
+        return UUID(uuidString: value)
+    }
+
+    private func profile(_ window: AXUIElement) -> String? {
+        guard let toolbar = window.children.first(where: { $0.attribute(kAXRoleAttribute) as? String == kAXToolbarRole }) else { return nil }
+        for control in toolbar.children where control.attribute(kAXRoleAttribute) as? String == kAXMenuButtonRole {
+            if let id = control.attribute(kAXIdentifierAttribute) as? String,
+               let name = Routing.toolbarProfile(id) { return name }
+        }
+        return nil
+    }
+
+    func openProfiles(pid: pid_t) -> Set<String> {
+        Set(windows(pid).compactMap { windowKey($0) == nil ? nil : profile($0) })
+    }
+
+    func raiseWindow(_ name: String, pid: pid_t) -> UUID? {
+        for window in windows(pid) {
+            guard let key = windowKey(window), profile(window) == name else { continue }
+            guard AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success else { return nil }
+            return key
+        }
+        return nil
+    }
+
+    func confirmWindow(_ name: String, key: UUID, pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        guard let focused = app.attribute(kAXFocusedWindowAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+        let window = focused as! AXUIElement
+        return windowKey(window) == key && profile(window) == name
+    }
 
     private func destinations(pid: pid_t) throws -> [(String, AXUIElement)] {
         let app = AXUIElementCreateApplication(pid)

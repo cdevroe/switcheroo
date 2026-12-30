@@ -18,12 +18,14 @@ This branch contains the **1.3.0 development build**, modified December 30, 2026
    - If Safari is missing, click the second **+**, select **Safari** from Applications and click **Add**. Authenticate in System Settings when prompted.
    - Next to Safari, keep **Ask First** for temporary approval or choose **Always** for ongoing use. Click **Done**. Switcheroo checks for approval for two minutes and tries again when you return. Click **Check again** to request a fresh menu read. If macOS prompts, approve control of Safari.
    - On macOS 27.0–27.2, look for **Device Control and Data Access**. On older systems, look for **Accessibility**. Enable Switcheroo there. Earlier macOS versions offer broader access than the Safari-only option in 27.3.
-3. Click **Try a link** and choose a profile. The first time Switcheroo needs to navigate a new window, macOS may ask separately for **Automation**. Allow Safari. If previously denied, click **Open Automation…**, expand Switcheroo, enable Safari, and try that profile again. Confirm that example.com lands in the expected window.
-4. **Optional.** To reuse windows and switch tabs between profiles, click **Safari Extensions…** in Switcheroo. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
+3. Click **Try a link** and choose a profile. The first time Switcheroo needs to control a Safari window, macOS may ask separately for **Automation**. Allow Safari. If previously denied, click **Open Automation…**, expand Switcheroo, enable Safari, and try that profile again. Confirm that example.com lands in the expected window.
+4. **Optional.** To send tabs and links from within Safari, click **Safari Extensions…** in Switcheroo. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
    - In Safari → Settings → Extensions, click the checkbox beside **Switcheroo** with your mouse or trackpad. Selecting the name only shows details. Safari can reject clicks made by automation.
    - Check the **Profiles** section of the extension details. If a regular profile is missing, click **Manage Profiles…**, select the profile and check **Switcheroo** in its **Extensions** tab. Use the main Extensions pane for the default profile.
-   - Use **Try a link** to open example.com in the chosen profile. Look for **Paired** in Switcheroo, then try again to check window reuse. The picker and Preview also work without the extension. Unpaired profiles open a new window.
+   - To check the extension, open example.com in Safari and click the Switcheroo toolbar button. The picker should show Safari as the source. When upgrading from a version signed by a different developer, macOS may request permission to use the previous extension’s data.
 5. Choose Switcheroo as your default web browser in System Settings → Desktop & Dock when ready. Some apps open links directly or use an embedded browser and bypass this setting.
+
+To test **Reuse matching Safari windows**, use **Try a link** twice with the same profile. The second link should open in a new tab in the same window. **Window found** means Switcheroo identified a visible Safari window. **Extension paired** means the extension confirmed its profile identifier. The picker can reuse a verified window even if the extension is off.
 
 Upgrading from 1.2 does not modify the old profile settings or close old pinned tabs. Verify routing before removing your own pins. Switching signing teams can require macOS to ask for access again.
 
@@ -40,14 +42,16 @@ Upgrading from 1.2 does not modify the old profile settings or close old pinned 
 
 Switcheroo reads the File menu using macOS Accessibility. It uses the visible profile names and its own colored initials. It requires no Safari database access or Full Disk Access. It can start Safari for discovery. If discovery fails, the picker can still preview, copy, or explicitly let Safari choose.
 
-On the first open, Switcheroo presses the corresponding New Window command. It compares Safari window IDs before and after and sends the URL as an Apple event parameter. With the extension enabled, it briefly puts a random identifier on the new blank page to pair the name with the extension’s Safari profile UUID. The same tab then loads the requested URL. No tab has to stay open.
+When window reuse is on, Switcheroo tries a previously paired extension first. The app sends only a request ID to extension instances. The native handler checks the Safari-supplied profile UUID before releasing a URL. If the extension claims the request without confirming delivery, check Safari before retrying.
 
-Subsequent opens send only a request ID to extension instances. The native handler checks the Safari-supplied profile UUID before releasing a URL. An unclaimed request expires into a new-window attempt. If delivery was claimed but no confirmation arrives, check Safari before retrying. Pending messages use the local app group, expire after five minutes and are cleaned on startup and periodically while running.
+If no extension claims the request, Switcheroo checks the profile control in Safari’s toolbar. It raises a matching window, verifies the profile and window identity again, and asks Safari to create a new tab there. It never matches a profile from a website title. This path does not require extension access to websites.
+
+When no match is available, Switcheroo presses the corresponding New Window command. It compares Safari window IDs before and after and sends the URL as an Apple event parameter. With the extension and reuse enabled, it briefly puts a random identifier on the new blank page to try pairing the name with the extension’s Safari profile UUID. The same tab then loads the requested URL. No tab has to stay open. Pending extension messages use the local app group, expire after five minutes and are cleaned on startup and periodically while running.
 
 ### Current limitations
 
 - Safari has no public API for opening a URL by profile name. Menu layout, localization, simultaneous window creation, extension suspension, website access and Safari changes can affect routing. Test on your Mac before enabling automatic rules. Reset pairing after renaming or rearranging profiles and review rules if names change.
-- New-window routing is the fallback when pairing is unavailable. Existing-window reuse chooses a normal window in the matching profile. It does not select a specific Tab Group. Private Browsing, when available, always opens a fresh window. A move that cannot be confirmed leaves the original open.
+- Minimized windows and windows without an identifiable profile control may require a new window. Safari can change the identifiers on its toolbar controls between versions. Existing-window reuse chooses a normal window in the matching profile. It does not select a specific Tab Group. Private Browsing, when available, always opens a fresh window. A move that cannot be confirmed leaves the original open.
 - Safari may restrict extension access on some pages. If the toolbar command does nothing, check that Switcheroo is enabled for that profile and allowed on the page.
 - Private destinations skip history. Common login and reset URLs bypass automatic routing, preview and history using a heuristic. Other URLs may also contain secrets. Keep history and automatic previews off for sensitive workflows.
 - Liquid Glass is used on macOS 26 and later, with a material background on older releases.

@@ -188,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func refresh() {
         guard !scanning, !busy else { return }
+        updateStatus()
         Task { await scan(requestAccess: true) }
     }
 
@@ -344,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         panel?.orderOut(nil)
         Task {
             do {
-                try await router.open(url, name: name, useExtension: reuse && enabled,
+                try await router.open(url, name: name, reuseWindows: reuse, useExtension: enabled,
                                       from: link.url == url ? link.handoff : nil)
                 busy = false
                 if name != SafariRouter.privateName {

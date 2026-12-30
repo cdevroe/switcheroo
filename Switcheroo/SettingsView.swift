@@ -96,7 +96,11 @@ struct SettingsView: View {
                         ProfileIcon(name: name)
                         Text(name)
                         Spacer()
-                        if app.router.isPaired(name) { Label("Paired", systemImage: "link").foregroundStyle(.secondary) }
+                        if app.router.isPaired(name) {
+                            Label("Extension paired", systemImage: "link").foregroundStyle(.secondary)
+                        } else if app.router.openProfiles.contains(name) {
+                            Label("Window found", systemImage: "macwindow").foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -111,9 +115,9 @@ struct SettingsView: View {
                     }
                 }
                 if let extensionError { Text(extensionError).foregroundStyle(.orange) }
-                Toggle("Reuse paired windows when available", isOn: $app.reuse)
+                Toggle("Reuse matching Safari windows", isOn: $app.reuse)
                 HStack {
-                    Text("The first link opens a new window for pairing. Unpaired profiles use new windows.")
+                    Text("Links open in a new tab when Switcheroo can verify the profile. Otherwise it opens a new window.")
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button("Reset pairing") { app.router.reset(); app.refresh() }
