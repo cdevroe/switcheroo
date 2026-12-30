@@ -1,4 +1,5 @@
 import Carbon
+import OSLog
 import AppKit
 import SafariServices
 
@@ -123,6 +124,31 @@ final class SafariRouter {
         """, argument: url.absoluteString)
     }
 
+    // A toolbar handoff includes Safari's own profile UUID. Only associate
+    // a fresh, active-page request with a stable, recognized Safari window.
+    // Evaluate URL equality inside Safari so no other tab URLs are imported.
+    func pairSource(_ ticket: Bridge.Ticket, profiles: [String]) async {
+        guard ticket.kind == "pick", let id = ticket.profile, UUID(uuidString: id) != nil,
+              let url = ticket.url, Bridge.web(url), abs(ticket.date.timeIntervalSinceNow) < 3,
+              let pid = safari?.processIdentifier,
+              let (key, name) = await menu.focusedProfile(pid: pid),
+              name != Self.privateName, profiles.contains(name),
+              pairs[name] == nil, !pairs.values.contains(id) else { return }
+        let confirmed = try? script("""
+        on navigate(sourceURL)
+            tell application id "com.apple.Safari"
+                considering case
+                    return (URL of current tab of front window) is sourceURL
+                end considering
+            end tell
+        end navigate
+        """, argument: url.absoluteString)
+        guard confirmed?.booleanValue == true, safari?.processIdentifier == pid,
+              await menu.confirmWindow(name, key: key, pid: pid),
+              abs(ticket.date.timeIntervalSinceNow) < 3 else { return }
+        pairs[name] = id
+    }
+
     private func notify(_ op: String, id: UUID) {
         SFSafariApplication.dispatchMessage(withName: op, toExtensionWithIdentifier: Self.extensionID,
                                              userInfo: ["op": op, "id": id.uuidString]) { _ in }
@@ -180,14 +206,13 @@ final class SafariRouter {
         }
         let regular = reuseWindows && name != Self.privateName
         let bridge = regular && useExtension ? Bridge.shared : nil
-        if let bridge, try await reuse(url, name: name, bridge: bridge) {
-            finishMove(source, name: name)
-            return
-        }
         if regular, try await reuseWindow(url, name: name, pid: pid) {
             openProfiles.insert(name)
-            // A live toolbar match doesn't identify the source extension
-            // instance. Leave its tab open for a move without confirmation.
+            if bridge != nil { finishMove(source, name: name) }
+            return
+        }
+        if let bridge, try await reuse(url, name: name, bridge: bridge) {
+            finishMove(source, name: name)
             return
         }
         let before = Set(try windowIDs())
@@ -200,8 +225,7 @@ final class SafariRouter {
             guard added.count <= 1 else { break }
             guard let window = added.first, ids.first == window else { continue }
             var expected: String?
-            if let bridge {
-                pairs[name] = nil
+            if let bridge, pairs[name] == nil {
                 let ticket = Bridge.Ticket(kind: "pending")
                 if (try? bridge.put(ticket)) != nil {
                     let marker = "about:blank#switcheroo-" + ticket.id.uuidString
@@ -268,12 +292,75 @@ private actor SafariMenu {
     }
 
     private func profile(_ window: AXUIElement) -> String? {
-        guard let toolbar = window.children.first(where: { $0.attribute(kAXRoleAttribute) as? String == kAXToolbarRole }) else { return nil }
+        let children = window.children
+        guard let toolbar = children.first(where: { $0.attribute(kAXRoleAttribute) as? String == kAXToolbarRole }) else { return nil }
         for control in toolbar.children where control.attribute(kAXRoleAttribute) as? String == kAXMenuButtonRole {
             if let id = control.attribute(kAXIdentifierAttribute) as? String,
                let name = Routing.toolbarProfile(id) { return name }
         }
+        // The sidebar is a sibling of the toolbar. Inspect just the first
+        // row of Safari's LibraryView, never tabs or user-named groups.
+        guard let outline = sidebar(in: children, depth: 4) else { return nil }
+        let rows = outline.attribute(kAXRowsAttribute) as? [AXUIElement] ?? outline.children
+        guard let row = rows.first, row.attribute(kAXRoleAttribute) as? String == kAXRowRole else {
+            Self.log.info("No default sidebar row")
+            return nil
+        }
+        let lines = sidebarLabels(row, depth: 4)
+        let description = lines.joined(separator: "\n")
+        for value in lines {
+            if let profile = Routing.sidebarProfile(value: value, description: description) {
+                return profile
+            }
+        }
+        let defaultGroup = description.contains("Default")
+        let count = description.contains("Tab")
+        let separator = description.contains("—")
+        Self.log.info("Unknown sidebar layout. Fields \(lines.count), default \(defaultGroup), count \(count), separator \(separator)")
         return nil
+    }
+
+    // On macOS 27 the row itself has no text. Its cells expose the
+    // visible value and the default group description separately.
+    private func sidebarLabels(_ item: AXUIElement, depth: Int) -> [String] {
+        let fields = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
+        var lines = fields.compactMap { attribute -> String? in
+            let raw = item.attribute(attribute)
+            return raw as? String ?? (raw as? NSAttributedString)?.string
+        }.flatMap { $0.components(separatedBy: .newlines) }
+        if depth > 0 {
+            for cell in item.children.prefix(12) {
+                let role = cell.attribute(kAXRoleAttribute) as? String
+                guard role != kAXRowRole, role != kAXOutlineRole, role != "AXWebArea" else { continue }
+                lines += sidebarLabels(cell, depth: depth - 1)
+            }
+        }
+        return lines
+    }
+
+    private static let log = Logger(subsystem: "com.andadinosaur.Switcheroo", category: "Windows")
+
+    private func sidebar(in children: [AXUIElement], depth: Int) -> AXUIElement? {
+        guard depth > 0 else { return nil }
+        for item in children {
+            switch item.attribute(kAXRoleAttribute) as? String {
+            case kAXOutlineRole:
+                if item.attribute(kAXIdentifierAttribute) as? String == "LibraryView" { return item }
+            case kAXSplitGroupRole, kAXScrollAreaRole, kAXGroupRole:
+                if let found = sidebar(in: item.children, depth: depth - 1) { return found }
+            default: break
+            }
+        }
+        return nil
+    }
+
+    func focusedProfile(pid: pid_t) -> (UUID, String)? {
+        let app = AXUIElementCreateApplication(pid)
+        guard let focused = app.attribute(kAXFocusedWindowAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let window = focused as! AXUIElement
+        guard let key = windowKey(window), let name = profile(window) else { return nil }
+        return (key, name)
     }
 
     func openProfiles(pid: pid_t) -> Set<String> {
@@ -290,11 +377,8 @@ private actor SafariMenu {
     }
 
     func confirmWindow(_ name: String, key: UUID, pid: pid_t) -> Bool {
-        let app = AXUIElementCreateApplication(pid)
-        guard let focused = app.attribute(kAXFocusedWindowAttribute),
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-        let window = focused as! AXUIElement
-        return windowKey(window) == key && profile(window) == name
+        guard let (current, profile) = focusedProfile(pid: pid) else { return false }
+        return current == key && profile == name
     }
 
     private func destinations(pid: pid_t) throws -> [(String, AXUIElement)] {

@@ -6,9 +6,10 @@ const vm = require("node:vm");
 function simulate({authorized = true, pinned = false, changed = false, incognito = false} = {}) {
     const calls = [];
     const url = "https://example.com/";
-    let select;
+    let select, action;
+    const messages = [];
     const browser = {
-        action: {onClicked: {addListener() {}}},
+        action: {onClicked: {addListener(listener) {action = listener;}}},
         contextMenus: {onClicked: {addListener(listener) {select = listener;}}},
         runtime: {
             onInstalled: {addListener() {}},
@@ -16,6 +17,7 @@ function simulate({authorized = true, pinned = false, changed = false, incognito
                 return {onMessage: {addListener() {}}, onDisconnect: {addListener() {}}};
             },
             async sendNativeMessage(_, msg) {
+                messages.push({...msg});
                 calls.push(msg.op);
                 if (msg.op === "pick") return {id: "move-id"};
                 if (msg.op === "status") return {close: authorized};
@@ -35,8 +37,21 @@ function simulate({authorized = true, pinned = false, changed = false, incognito
     };
     const context = {browser, setTimeout() {}};
     vm.runInNewContext(fs.readFileSync("Extension/Resources/script.js", "utf8"), context);
-    return {calls, handle: context.handle, move: () => select({menuItemId: "move"}, {id: 25, url})};
+    return {calls, messages, action, handle: context.handle, move: () => select({menuItemId: "move"}, {id: 25, url})};
 }
+
+test("the toolbar hands off the current page without requesting a move", async () => {
+    const sim = simulate();
+    for (const url of [undefined, "about:blank", "file:///private/test"]) {
+        await sim.action({id: 25, url});
+    }
+    assert.deepEqual(sim.messages, []);
+    const url = "https://example.com/";
+    await sim.action({id: 25, url});
+    assert.deepEqual(sim.messages, [{op: "pick", url, move: false}]);
+    await sim.handle({op: "finish", id: "move-id"});
+    assert.deepEqual(sim.calls, ["pick"]);
+});
 
 test("only the paired extension opens one tab and acknowledges it", async () => {
     const target = simulate();

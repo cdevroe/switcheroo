@@ -273,6 +273,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         didPreview = false
         Task {
             await scan()
+            if reuse, let ticket = link.handoff {
+                await router.pairSource(ticket, profiles: normal)
+            }
             guard current?.id == link.id else { return }
             busy = false
             let activeRules = rules.map { rule in

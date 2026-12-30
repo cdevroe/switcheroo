@@ -91,6 +91,22 @@ enum Routing {
         return value
     }
 
+    // With the sidebar visible Safari replaces the toolbar picker with
+    // a built-in row such as “Personal — 10 Tabs”. Never use a tab title.
+    static func sidebarProfile(value: String, description: String) -> String? {
+        let label = value.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        guard let separator = label.range(of: " — ", options: .backwards),
+              separator.lowerBound != label.startIndex else { return nil }
+        let count = String(label[separator.upperBound...])
+        guard count.range(of: #"^[0-9][0-9,]* Tabs?$"#, options: .regularExpression) != nil,
+              description.components(separatedBy: .newlines).contains(where: {
+                  $0.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                      .hasPrefix("Default, Tab Group with " + count)
+              }) else { return nil }
+        guard let dash = value.lastIndex(of: "—") else { return nil }
+        return value[..<dash].trimmingCharacters(in: .whitespaces)
+    }
+
     static func profileName(_ title: String, template: String) -> String? {
         let parts = template.components(separatedBy: "%@")
         guard parts.count == 2, title.hasPrefix(parts[0]), title.hasSuffix(parts[1]),
