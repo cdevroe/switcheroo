@@ -15,6 +15,7 @@
 		FE13FB432E23E882000E7BEA /* Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FE13FB312E23E882000E7BEA /* Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FE1A8B242B98F32E0007963E /* SwitcherooApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1A8B232B98F32E0007963E /* SwitcherooApp.swift */; };
 		FE1A8B282B98F32F0007963E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FE1A8B272B98F32F0007963E /* Assets.xcassets */; };
+		0110AC10DF112020BEAD0001 /* Switcheroo.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0110AC10DF112020BEAD0002 /* Switcheroo.icon */; };
 		FE936EA12CE493E1006B2CE7 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE936EA02CE493E1006B2CE7 /* AppDelegate.swift */; };
 		FE936EA32CE4966F006B2CE7 /* ProfilePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE936EA22CE4966F006B2CE7 /* ProfilePickerView.swift */; };
 		FE936EA52CE4971F006B2CE7 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE936EA42CE4971F006B2CE7 /* SettingsView.swift */; };
@@ -56,6 +57,7 @@
 		FE1A8B202B98F32E0007963E /* Switcheroo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Switcheroo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE1A8B232B98F32E0007963E /* SwitcherooApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwitcherooApp.swift; sourceTree = "<group>"; };
 		FE1A8B272B98F32F0007963E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0110AC10DF112020BEAD0002 /* Switcheroo.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Switcheroo.icon; sourceTree = "<group>"; };
 		FE1A8B2C2B98F32F0007963E /* Switcheroo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Switcheroo.entitlements; sourceTree = "<group>"; };
 		FE2391E32B99016B0094E61B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FE936EA02CE493E1006B2CE7 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				FED302AE2D2FA8A700D756FF /* FloatingPanel.swift */,
 				FEEAADB62D2FEFC200DD0F91 /* KeyDownListener.swift */,
 				FE1A8B272B98F32F0007963E /* Assets.xcassets */,
+				0110AC10DF112020BEAD0002 /* Switcheroo.icon */,
 				FE1A8B2C2B98F32F0007963E /* Switcheroo.entitlements */,
 			);
 			path = Switcheroo;
@@ -230,6 +233,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FE1A8B282B98F32F0007963E /* Assets.xcassets in Resources */,
+				0110AC10DF112020BEAD0001 /* Switcheroo.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,7 +281,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Extension/Extension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 130;
+				CURRENT_PROJECT_VERSION = 131;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Extension/Info.plist;
@@ -307,7 +311,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Extension/Extension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 130;
+				CURRENT_PROJECT_VERSION = 131;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Extension/Info.plist;
@@ -457,12 +461,12 @@
 		FE1A8B302B98F32F0007963E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Switcheroo;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Switcheroo/Switcheroo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 130;
+				CURRENT_PROJECT_VERSION = 131;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -489,12 +493,12 @@
 		FE1A8B312B98F32F0007963E /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Switcheroo;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Switcheroo/Switcheroo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 130;
+				CURRENT_PROJECT_VERSION = 131;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				ENABLE_HARDENED_RUNTIME = YES;

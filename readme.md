@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Artwork/Switcheroo-dark.png">
+  <img alt="Switcheroo" src="Artwork/Switcheroo.png" width="80" height="80">
+</picture>
+
 # Switcheroo
 
 Choose which Safari profile gets a link from Mail, Slack, Messages, or another Mac app. Press Space to read a page in a temporary window. Press Escape to dismiss it.
@@ -40,6 +45,8 @@ Subsequent opens send only a request ID to extension instances. The native handl
 - Liquid Glass is used on macOS 26 and later, with a material background on older releases.
 
 ## Development
+
+Edit [Switcheroo.icon](Switcheroo/Switcheroo.icon) in Icon Composer. Its two SVG layers share one glass group. Export the Default macOS appearance at 128 pixels for `Extension/Resources/icon.png` and Default and Dark at 160 pixels for the README. Xcode generates the app’s fallback icon for earlier macOS releases.
 
 Use Xcode with the macOS 27.3 SDK or newer. Open Switcheroo.xcodeproj, choose a signing team for both targets and select the Switcheroo scheme. The application and extension need the same team-prefixed app group. If you change identifiers, keep the extension identifier equal to the app identifier followed by .Extension.
 
