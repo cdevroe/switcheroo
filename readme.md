@@ -12,9 +12,14 @@ This branch contains the **1.3.0 development build**, modified December 30, 2026
 ## Set up
 
 1. Use macOS 14 or later with at least two Safari profiles. Open Switcheroo from Applications. Its menu bar icon opens settings, history, or a link from the clipboard.
-2. Click **Allow Safari access**. On macOS 27.3 or later, allow Switcheroo to control Safari under Privacy & Security → System & App Protection Override. On earlier versions look under Accessibility or Device Control and Data Access. Click **Refresh** in Switcheroo.
-3. Click **Try a link**, choose a profile, and allow Automation of Safari when macOS prompts. Confirm that example.com lands in the expected window.
-4. For window reuse and tab switching, open **Safari Extensions…** and enable Switcheroo in each regular profile you want to use. Check Safari → Settings → Profiles → Extensions. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
+2. Click **Open Privacy & Security…** in Switcheroo. On macOS 27.3 or later, Switcheroo requests control of Safari only and opens **System & App Protection Override**.
+   - If Switcheroo is missing, click **+** and select **Switcheroo** under **Recently Requested**. You can also use **Choose App…** and select Switcheroo in Applications. Click **Choose Apps** to limit access to Safari.
+   - If Switcheroo is already listed, double-click its row to see the apps it can control.
+   - If Safari is missing, click the second **+**, select **Safari** from Applications and click **Add**. Authenticate in System Settings when prompted.
+   - Next to Safari, keep **Ask First** for temporary approval or choose **Always** for ongoing use. Click **Done**. Switcheroo checks for approval for two minutes and tries again when you return. Click **Check again** to request a fresh menu read. If macOS prompts, approve control of Safari.
+   - On macOS 27.0–27.2, look for **Device Control and Data Access**. On older systems, look for **Accessibility**. Enable Switcheroo there. Earlier macOS versions offer broader access than the Safari-only option in 27.3.
+3. Click **Try a link** and choose a profile. The first time Switcheroo needs to navigate a new window, macOS may ask separately for **Automation**. Allow Safari. If previously denied, click **Open Automation…**, expand Switcheroo, enable Safari, and try that profile again. Confirm that example.com lands in the expected window.
+4. **Optional.** For window reuse and tab switching, open **Safari Extensions…** and enable Switcheroo in each regular profile you want to use. Check Safari → Settings → Profiles → Extensions. The extension uses tabs, context menus and native messaging. It does not inject page scripts. If Switcheroo is missing from the extension list, you can still use the picker and Preview. Choosing a profile opens a new window.
 5. Choose Switcheroo as your default web browser in System Settings → Desktop & Dock when ready. Some apps open links directly or use an embedded browser and bypass this setting.
 
 Upgrading from 1.2 does not modify the old profile settings or close old pinned tabs. Verify routing before removing your own pins. Switching signing teams can require macOS to ask for access again.
@@ -55,8 +60,12 @@ Run the fast checks from the repository root with Swift and Node.js 20 or later.
 ```sh
 swiftc Switcheroo/Bridge.swift Switcheroo/Routing.swift Tests/main.swift -o /tmp/SwitcherooRoutingTests
 /tmp/SwitcherooRoutingTests
+swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Switcheroo/{AppDelegate,Bridge,FloatingPanel,KeyDownListener,Preview,ProfilePickerView,Routing,SafariRouter,SettingsView}.swift Tests/ExtensionStatus.swift -o /tmp/SwitcherooStatusTests
+/tmp/SwitcherooStatusTests
 node --test Tests/extension.test.js
 ```
+
+The extension status test simulates a background reply during a UI event. To check the fix in the app, click **Try a link**, switch to another app, then click **Preview** directly in the floating picker. Verify that example.com loads and you can hide and reopen the preview.
 
 The JavaScript tests use a simulated Safari API. Before shipping, test with two actual profiles. Check a cold Safari launch, a closed profile, a second link after pairing, multiple windows, pinned tabs and Tab Groups, permission denial, canceled moves and a renamed profile. Verify that links never go to the last-used profile silently. Check that manual links from two apps have the expected sender and that one-time links wait for a choice.
 

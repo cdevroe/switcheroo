@@ -54,12 +54,18 @@ struct ProfilePickerView: View {
                 if let message = app.error ?? app.scanError {
                     Text(message).foregroundStyle(.orange).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
+                if app.needsAutomation {
+                    Button("Open Automation…") { app.openPrivacySettings(automation: true) }
+                }
                 if app.profiles.isEmpty {
                     Spacer()
                     if app.scanning { ProgressView() }
                     else {
-                        Button(SafariRouter.allowed() ? "Refresh profiles" : "Allow Safari access") { app.refresh(prompt: true) }
-                            .buttonStyle(.borderedProminent)
+                        if app.hasSafariAccess {
+                            Button("Refresh profiles") { app.refresh() }.buttonStyle(.borderedProminent)
+                        } else {
+                            SafariAccessGuide(app: app)
+                        }
                         Button("Let Safari choose the profile") { app.openNormally() }
                             .buttonStyle(.link)
                             .help("Open this link using Safari’s own profile rules")
@@ -75,7 +81,7 @@ struct ProfilePickerView: View {
                             }
                         }
                         .onChange(of: app.selected) { _, new in scroll.scrollTo(new) }
-                        .onAppear { scroll.scrollTo(app.selected) }
+                        .onAppear { if app.selected > 0 { scroll.scrollTo(app.selected) } }
                     }
                     .frame(maxHeight: app.preview == nil ? .infinity : 95)
                 }
@@ -93,6 +99,7 @@ struct ProfilePickerView: View {
                     }
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         app.error = nil
+                        app.needsAutomation = false
                         app.refresh()
                     }.labelStyle(.iconOnly).help("Refresh profiles")
                 }

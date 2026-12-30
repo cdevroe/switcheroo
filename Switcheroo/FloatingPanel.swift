@@ -22,7 +22,7 @@ final class FloatingPanel: NSPanel {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
         if let visible = screen?.visibleFrame {
             let width = min(visible.width - 20, expanded ? 900 : 446)
-            let height = min(visible.height - 20, expanded ? 690 : 372)
+            let height = min(visible.height - 20, expanded ? 690 : 406)
             let anchor = isVisible ? CGPoint(x: frame.midX, y: frame.midY) : mouse
             let x = min(max(anchor.x - width / 2, visible.minX + 10), visible.maxX - width - 10)
             let y = min(max(anchor.y - height / 2, visible.minY + 10), visible.maxY - height - 10)

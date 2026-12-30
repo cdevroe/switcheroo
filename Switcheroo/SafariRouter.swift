@@ -2,9 +2,17 @@ import Carbon
 import AppKit
 import SafariServices
 
+struct SafariAccessRequired: LocalizedError {
+    var errorDescription: String? { "Safari access is required to show profiles." }
+}
+
 struct RoutingError: LocalizedError {
     let detail: String
-    init(_ detail: String) { self.detail = detail }
+    let needsAutomation: Bool
+    init(_ detail: String, needsAutomation: Bool = false) {
+        self.detail = detail
+        self.needsAutomation = needsAutomation
+    }
     var errorDescription: String? { detail }
 }
 
@@ -21,9 +29,9 @@ private extension AXUIElement {
 
 @MainActor
 final class SafariRouter {
-    static let safariID = "com.apple.Safari"
+    nonisolated static let safariID = "com.apple.Safari"
     static let extensionID = (Bundle.main.bundleIdentifier ?? "") + ".Extension"
-    static let privateName = "Private Browsing"
+    nonisolated static let privateName = "Private Browsing"
     static func allowed(prompt: Bool = false) -> Bool {
         var options: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
         if #available(macOS 27.3, *) {
@@ -41,60 +49,17 @@ final class SafariRouter {
     func isPaired(_ name: String) -> Bool { pairs[name] != nil }
     func reset() { pairs = [:] }
 
-    // Read localized menu labels only. No private framework code or Safari databases.
-    private static let labels: [String: String] = {
-        let base = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/Safari.framework/Resources")
-        let languages = UserDefaults(suiteName: safariID)?.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
-        let available = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
-        let locales = available.filter { $0.hasSuffix(".lproj") }.map { String($0.dropLast(6)) }
-        guard let locale = Bundle.preferredLocalizations(from: locales, forPreferences: languages).first,
-              let data = try? Data(contentsOf: base.appendingPathComponent(locale + ".lproj/Localizable.strings")),
-              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] else { return [:] }
-        return dict
-    }()
-
-    private func destinations() throws -> [(String, AXUIElement)] {
-        guard let safari else { return [] }
-        let app = AXUIElementCreateApplication(safari.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 1)
-        guard let value = app.attribute("AXMenuBar"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return [] }
-        let bar = value as! AXUIElement
-        guard bar.children.count > 2 else { return [] }
-        let file = bar.children[2].entries
-        let template = Self.labels["New %@ Window"] ?? "New %@ Window"
-        let privateTitle = Self.labels["New Private Window"] ?? "New Private Window"
-        let windowTitle = Self.labels["file menu new window item"] ?? "New Window"
-        let windowTitles = [windowTitle, Self.labels["New Window"] ?? "New Window"]
-        var result: [(String, AXUIElement)] = []
-        for item in file {
-            let nested = windowTitles.contains(item.label) ? item.entries : []
-            for target in nested.isEmpty ? [item] : nested {
-                let title = target.label
-                if title == privateTitle {
-                    result.append((Self.privateName, target))
-                } else if let name = Routing.profileName(title, template: template),
-                          !nested.isEmpty || Int(target.attribute("AXMenuItemCmdChar") as? String ?? "") != nil {
-                    result.append((name, target))
-                }
-            }
-        }
-        guard Set(result.map(\.0)).count == result.count else {
-            throw RoutingError("Two Safari destinations share a name. Rename the duplicate profile and refresh.")
-        }
-        return result
-    }
+    private let menu = SafariMenu()
 
     func discover() async throws -> [String] {
-        guard Self.allowed() else {
-            throw RoutingError("Allow Switcheroo to control Safari, then refresh your profiles.")
-        }
         if safari == nil {
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Safari.app"), configuration: config)
         }
         for _ in 0..<16 {
-            let names = try destinations().map(\.0)
+            guard let pid = safari?.processIdentifier else { throw RoutingError("Open Safari and refresh your profiles.") }
+            let names = try await menu.names(pid: pid)
             if names.contains(where: { $0 != Self.privateName }) {
                 pairs = pairs.filter { names.contains($0.key) }
                 return names.filter { $0 != Self.privateName } + names.filter { $0 == Self.privateName }
@@ -122,7 +87,7 @@ final class SafariRouter {
         }
         if let error {
             if (error[NSAppleScript.errorNumber] as? Int) == -1743 {
-                throw RoutingError("Allow Switcheroo to control Safari in Privacy & Security → Automation.")
+                throw RoutingError("Under Automation, expand Switcheroo and enable Safari. Then choose the profile again.", needsAutomation: true)
             }
             throw RoutingError("Safari didn’t confirm the target window. Check Safari before retrying.")
         }
@@ -180,8 +145,8 @@ final class SafariRouter {
     }
 
     func open(_ url: URL, name: String, useExtension: Bool, from source: Bridge.Ticket?) async throws {
-        guard Bridge.web(url), Self.allowed(), safari != nil else { throw RoutingError("Refresh Safari profiles and try again.") }
-        guard try destinations().contains(where: { $0.0 == name }) else {
+        guard Bridge.web(url), let pid = safari?.processIdentifier else { throw RoutingError("Refresh Safari profiles and try again.") }
+        guard try await menu.names(pid: pid).contains(name) else {
             throw RoutingError("This profile is no longer available. Refresh your profiles.")
         }
         let bridge = useExtension && name != Self.privateName ? Bridge.shared : nil
@@ -190,10 +155,7 @@ final class SafariRouter {
             return
         }
         let before = Set(try windowIDs())
-        guard let target = try destinations().first(where: { $0.0 == name })?.1,
-              AXUIElementPerformAction(target, kAXPressAction as CFString) == .success else {
-            throw RoutingError("Safari couldn’t open the selected profile. Refresh and try again.")
-        }
+        try await menu.press(name, pid: pid)
         safari?.activate()
         for _ in 0..<36 {
             try await Task.sleep(for: .milliseconds(90))
@@ -233,5 +195,67 @@ final class SafariRouter {
         source.kind = "moved"
         source.url = nil
         if let bridge = Bridge.shared, (try? bridge.put(source)) != nil { notify("finish", id: source.id) }
+    }
+}
+
+// Reading Safari's menu involves synchronous cross-process calls. Keep both
+// the AX objects and any waits for Safari off the main actor.
+private actor SafariMenu {
+    // Read localized menu labels only. No private framework code or Safari databases.
+    private static let labels: [String: String] = {
+        let base = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/Safari.framework/Resources")
+        let languages = UserDefaults(suiteName: SafariRouter.safariID)?.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages
+        let available = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        let locales = available.filter { $0.hasSuffix(".lproj") }.map { String($0.dropLast(6)) }
+        guard let locale = Bundle.preferredLocalizations(from: locales, forPreferences: languages).first,
+              let data = try? Data(contentsOf: base.appendingPathComponent(locale + ".lproj/Localizable.strings")),
+              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] else { return [:] }
+        return dict
+    }()
+
+    private func destinations(pid: pid_t) throws -> [(String, AXUIElement)] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1)
+        // A scoped Ask First grant can require a real AX request before
+        // the advisory trust check reports success.
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &value)
+        if status == .apiDisabled { throw SafariAccessRequired() }
+        guard status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return [] }
+        let menus = (value as! AXUIElement).children
+        guard menus.count > 2 else { return [] }
+        let file = menus[2].entries
+        let template = Self.labels["New %@ Window"] ?? "New %@ Window"
+        let privateTitle = Self.labels["New Private Window"] ?? "New Private Window"
+        let windowTitle = Self.labels["file menu new window item"] ?? "New Window"
+        let windowTitles = [windowTitle, Self.labels["New Window"] ?? "New Window"]
+        var result: [(String, AXUIElement)] = []
+        for item in file {
+            let nested = windowTitles.contains(item.label) ? item.entries : []
+            for target in nested.isEmpty ? [item] : nested {
+                let title = target.label
+                if title == privateTitle {
+                    result.append((SafariRouter.privateName, target))
+                } else if let name = Routing.profileName(title, template: template),
+                          !nested.isEmpty || Int(target.attribute("AXMenuItemCmdChar") as? String ?? "") != nil {
+                    result.append((name, target))
+                }
+            }
+        }
+        guard Set(result.map(\.0)).count == result.count else {
+            throw RoutingError("Two Safari destinations share a name. Rename the duplicate profile and refresh.")
+        }
+        return result
+    }
+
+    func names(pid: pid_t) throws -> [String] {
+        try destinations(pid: pid).map(\.0)
+    }
+
+    func press(_ name: String, pid: pid_t) throws {
+        guard let target = try destinations(pid: pid).first(where: { $0.0 == name })?.1,
+              AXUIElementPerformAction(target, kAXPressAction as CFString) == .success else {
+            throw RoutingError("Safari couldn’t open the selected profile. Refresh and try again.")
+        }
     }
 }

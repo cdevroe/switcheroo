@@ -1,6 +1,36 @@
 import SwiftUI
 import SafariServices
 
+struct SafariAccessGuide: View {
+    @ObservedObject var app: AppDelegate
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if #available(macOS 27.3, *) {
+                Text("Allow Switcheroo to control Safari only").font(.headline)
+                Text("1. In System & App Protection Override, click + → Switcheroo → Choose Apps.")
+                Text("2. Click + → Safari → Add. Authenticate and click Done.")
+                Text("Already listed? Double-click Switcheroo. For Safari, use Always or keep Ask First and click Check again.")
+            } else {
+                Text("Allow Switcheroo to read Safari’s profile menu").font(.headline)
+                if #available(macOS 27, *) {
+                    Text("In Device Control and Data Access, enable Switcheroo. Use + to add it from Applications if needed.")
+                } else {
+                    Text("In Accessibility, enable Switcheroo. Use + to add it from Applications if needed.")
+                }
+            }
+            HStack {
+                Button("Open Privacy & Security…") { app.openPrivacySettings() }
+                    .buttonStyle(.borderedProminent)
+                Button("Check again") { app.refresh() }
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var app: AppDelegate
     @State private var draft = Rule()
@@ -50,13 +80,16 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Safari profiles") {
-                HStack {
-                    if app.scanning { ProgressView().controlSize(.small) }
-                    Text(app.scanError ?? (app.profiles.isEmpty ? "Allow Switcheroo to read Safari’s New Window menu." : "Discovered in Safari"))
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(SafariRouter.allowed() ? "Refresh" : "Allow Safari access…") { app.refresh(prompt: true) }
-                        .disabled(app.scanning || app.busy)
+                if !app.hasSafariAccess {
+                    SafariAccessGuide(app: app).disabled(app.busy || app.scanning)
+                } else {
+                    HStack {
+                        if app.scanning { ProgressView().controlSize(.small) }
+                        Text(app.scanError ?? (app.scanning ? "Looking for profiles…" : "Safari access granted"))
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Refresh") { app.refresh() }.disabled(app.scanning || app.busy)
+                    }
                 }
                 ForEach(app.profiles, id: \.self) { name in
                     HStack {

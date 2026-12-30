@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private var auto = false
     private var didPreview = false
     private var initialLaunch = true
+    private var accessCheck: Task<Void, Never>?
+    private var statusRequest = 0
+    private var returningFromSetup = false
 
     @Published var tab: SectionTab = .general
     @Published var profiles: [String] = []
@@ -30,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var preview: Preview?
     @Published var enabled = false
     @Published var isDefault = false
+    @Published var hasSafariAccess = SafariRouter.allowed()
+    @Published var needsAutomation = false
     @Published var rules = [Rule]() {
         didSet { defaults.set(try? JSONEncoder().encode(rules), forKey: "rules") }
     }
@@ -93,7 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         updateStatus()
-        if (settings?.isVisible == true || panel?.isVisible == true) && profiles.isEmpty && SafariRouter.allowed() { refresh() }
+        panel?.level = .floating
+        if settings?.isVisible == true || panel?.isVisible == true {
+            if profiles.isEmpty && (hasSafariAccess || returningFromSetup) { refresh() }
+        }
+        returningFromSetup = false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -104,8 +113,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func updateStatus() {
         isDefault = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)?
             .standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
-        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: SafariRouter.extensionID) { [weak self] state, _ in
-            self?.enabled = state?.isEnabled == true
+        if profiles.isEmpty { hasSafariAccess = SafariRouter.allowed() }
+        let receive = extensionStatusReceiver()
+        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: SafariRouter.extensionID) { state, _ in
+            receive(state?.isEnabled == true)
+        }
+    }
+
+    // SafariServices can reply on its XPC queue. Only a Bool crosses to the
+    // main actor. Publishing from the XPC queue can deadlock SwiftUI during a click.
+    func extensionStatusReceiver() -> @Sendable (Bool) -> Void {
+        statusRequest += 1
+        let request = statusRequest
+        return { [weak self] value in
+            Task { @MainActor in
+                guard let self, request == self.statusRequest, self.enabled != value else { return }
+                self.enabled = value
+            }
         }
     }
 
@@ -159,30 +183,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         NSApp.activate()
         settings?.makeKeyAndOrderFront(nil)
         updateStatus()
-        if SafariRouter.allowed() && !busy { refresh() }
+        if hasSafariAccess && !busy { refresh() }
     }
 
-    func refresh(prompt: Bool = false) {
+    func refresh() {
         guard !scanning, !busy else { return }
-        if prompt && !SafariRouter.allowed(prompt: true) {
-            scanError = "In Privacy & Security, allow Switcheroo to control Safari. Then refresh here."
-            return
-        }
-        Task { await scan() }
+        Task { await scan(requestAccess: true) }
     }
 
-    private func scan() async {
+    func openPrivacySettings(automation: Bool = false) {
+        if !automation {
+            if SafariRouter.allowed(prompt: true) {
+                refresh()
+                return
+            }
+            returningFromSetup = true
+            watchAccess()
+        }
+        // Don't leave the floating picker on top of the system consent sheet.
+        panel?.level = .normal
+        let section = automation ? "Privacy_Automation" : "Privacy_Accessibility"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + section),
+           NSWorkspace.shared.open(url) { return }
+        panel?.level = .floating
+        scanError = "Open System Settings → Privacy & Security manually."
+    }
+
+    private func watchAccess() {
+        accessCheck?.cancel()
+        accessCheck = Task { [weak self] in
+            for _ in 0..<120 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, !self.hasSafariAccess else { return }
+                if !self.busy && !self.scanning && SafariRouter.allowed() {
+                    self.refresh()
+                    return
+                }
+            }
+        }
+    }
+
+    private func scan(requestAccess: Bool = false) async {
         if scanning {
             while scanning { try? await Task.sleep(for: .milliseconds(50)) }
             return
         }
         scanning = true
         scanError = nil
+        defer { scanning = false }
+        let trusted = SafariRouter.allowed()
+        guard trusted || requestAccess || !profiles.isEmpty else {
+            hasSafariAccess = false
+            return
+        }
+        if !trusted && requestAccess {
+            _ = SafariRouter.allowed(prompt: true)
+            watchAccess()
+        }
         let old = profiles.indices.contains(selected) ? profiles[selected] : nil
-        do { profiles = try await router.discover() }
-        catch { profiles = []; scanError = error.localizedDescription }
+        do {
+            profiles = try await router.discover()
+            hasSafariAccess = true
+            accessCheck?.cancel()
+        } catch is SafariAccessRequired {
+            hasSafariAccess = false
+            profiles = []
+        } catch {
+            profiles = []
+            hasSafariAccess = SafariRouter.allowed()
+            if hasSafariAccess { scanError = error.localizedDescription }
+        }
         selected = old.flatMap { profiles.firstIndex(of: $0) } ?? 0
-        scanning = false
     }
 
     private func process() {
@@ -196,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         selected = 0
         suggestion = nil
         error = nil
+        needsAutomation = false
         auto = false
         didPreview = false
         Task {
@@ -268,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let name = profiles[index]
         busy = true
         error = nil
+        needsAutomation = false
         panel?.orderOut(nil)
         Task {
             do {
@@ -281,7 +354,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             } catch {
                 busy = false
                 auto = false
-                self.error = error.localizedDescription
+                needsAutomation = (error as? RoutingError)?.needsAutomation == true
+                if error is SafariAccessRequired {
+                    hasSafariAccess = false
+                    profiles = []
+                } else {
+                    self.error = error.localizedDescription
+                }
                 showPicker()
             }
         }
