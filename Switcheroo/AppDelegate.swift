@@ -35,8 +35,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var isDefault = false
     @Published var hasSafariAccess = SafariRouter.allowed()
     @Published var needsAutomation = false
-    @Published var rules = [Rule]() {
-        didSet { defaults.set(try? JSONEncoder().encode(rules), forKey: "rules") }
+    private let ruleStore = RuleStore()
+    @Published private(set) var rules = [Rule]()
+    @Published var rulesError: String?
+
+    @objc private func reloadRules() {
+        do {
+            let latest = try ruleStore.read()
+            if rules != latest { rules = latest }
+        } catch { rulesError = error.localizedDescription }
+    }
+
+    @discardableResult
+    func editRules(_ change: (inout [Rule]) -> Void) -> Bool {
+        do {
+            rules = try ruleStore.edit(change)
+            rulesError = nil
+            return true
+        } catch {
+            rulesError = error.localizedDescription
+            return false
+        }
     }
     @Published var visits = [Visit]() {
         didSet {
@@ -49,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
     @Published var mode = "Picker first" {
         didSet { defaults.set(mode, forKey: "mode") }
+    }
+    @Published var appearance: PickerAppearance = .regular {
+        didSet { defaults.set(appearance.rawValue, forKey: "pickerAppearance") }
     }
     @Published var reuse = true {
         didSet { defaults.set(reuse, forKey: "reuse") }
@@ -64,16 +86,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     override init() {
         super.init()
         let prefs = UserDefaults.standard
-        rules = (try? JSONDecoder().decode([Rule].self, from: prefs.data(forKey: "rules") ?? Data())) ?? []
+        reloadRules()
         let saved = (try? JSONDecoder().decode([Visit].self, from: prefs.data(forKey: "visits") ?? Data())) ?? []
         days = prefs.integer(forKey: "days")
         mode = prefs.string(forKey: "mode") ?? mode
         exclusions = prefs.string(forKey: "exclusions") ?? ""
+        appearance = PickerAppearance(rawValue: prefs.string(forKey: "pickerAppearance") ?? "") ?? .regular
         reuse = prefs.object(forKey: "reuse") as? Bool ?? true
         visits = Routing.retain(saved, days: days)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(rulesChanged(_:)),
+                                                           name: RuleStore.changed, object: nil)
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "arrow.triangle.swap", accessibilityDescription: "Switcheroo")
         let menu = NSMenu()
@@ -96,7 +121,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         if queue.isEmpty { showSettings() } else { process() }
     }
 
+    @objc nonisolated private func rulesChanged(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.reloadRules() }
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
+        reloadRules()
         updateStatus()
         panel?.level = .floating
         if settings?.isVisible == true || panel?.isVisible == true {
@@ -244,6 +274,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let old = profiles.indices.contains(selected) ? profiles[selected] : nil
         do {
             profiles = try await router.discover()
+            if defaults.stringArray(forKey: "ruleProfiles") != normal {
+                defaults.set(normal, forKey: "ruleProfiles")
+            }
             hasSafariAccess = true
             accessCheck?.cancel()
         } catch is SafariAccessRequired {
@@ -278,11 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             }
             guard current?.id == link.id else { return }
             busy = false
-            let activeRules = rules.map { rule in
-                rule.action == .preview && mode != "Automatic"
-                    ? Rule(site: rule.site, path: rule.path, app: rule.app) : rule
-            }
-            let rule = Routing.decision(link, rules: activeRules, profiles: normal, previewFirst: mode == "Preview first")
+            reloadRules()
+            let rule = Routing.decision(link, rules: rules, profiles: normal, mode: mode)
             if rule.action == .open, let index = profiles.firstIndex(of: rule.profile) {
                 auto = true
                 open(index)

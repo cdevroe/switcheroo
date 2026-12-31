@@ -4,6 +4,16 @@ import AppKit
 @MainActor
 enum SwitcherooApp {
     static func main() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        let cli = (CommandLine.arguments[0] as NSString).lastPathComponent == "switcheroo"
+        if cli || args.first.map({ !$0.hasPrefix("-") || ["--help", "-h"].contains($0) }) == true {
+            do { print(try RulesCLI.run(args)) }
+            catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(2)
+            }
+            return
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

@@ -1,12 +1,23 @@
 import SwiftUI
 
-extension View {
-    @ViewBuilder func pickerSurface() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        if #available(macOS 26, *) {
-            glassEffect(.regular, in: shape)
+enum PickerAppearance: String, CaseIterable {
+    case clear = "Clear", regular = "Regular", solid = "Solid"
+    static let radius: CGFloat = 28
+}
+
+private struct PickerSurface: ViewModifier {
+    let appearance: PickerAppearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private let shape = RoundedRectangle(cornerRadius: PickerAppearance.radius, style: .continuous)
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceTransparency || appearance == .solid {
+            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
+                .overlay(shape.strokeBorder(.primary.opacity(0.12), lineWidth: 1))
+        } else if #available(macOS 26, *) {
+            content.glassEffect(appearance == .clear ? .clear : .regular, in: shape)
         } else {
-            background(.regularMaterial, in: shape)
+            content.background(appearance == .clear ? Material.ultraThin : .regular, in: shape)
         }
     }
 }
@@ -108,8 +119,7 @@ struct ProfilePickerView: View {
         .disabled(app.busy)
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .pickerSurface()
-        .padding(4)
+        .modifier(PickerSurface(appearance: app.appearance))
     }
 
     private func profile(_ name: String, index: Int) -> some View {

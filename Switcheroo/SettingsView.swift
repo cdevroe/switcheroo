@@ -33,6 +33,7 @@ struct SafariAccessGuide: View {
 
 struct SettingsView: View {
     @ObservedObject var app: AppDelegate
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var draft = Rule()
     @State private var query = ""
     @State private var clearing = false
@@ -78,6 +79,18 @@ struct SettingsView: View {
                 }
                 Text("Automatic previews only sites with a Preview rule. Previews contact the site using a separate session. Hold Option to always ask.")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Appearance") {
+                LabeledContent("Picker background") {
+                    Picker("Picker background", selection: $app.appearance) {
+                        ForEach(PickerAppearance.allCases, id: \.self) { Text($0.rawValue) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 247)
+                        .disabled(reduceTransparency)
+                }
+                if reduceTransparency {
+                    Text("Reduce Transparency is on in macOS. The picker uses a solid background.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             Section("Safari profiles") {
                 if !app.hasSafariAccess {
@@ -146,12 +159,13 @@ struct SettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button("Add rule") {
-                        app.rules.append(draft)
+                        guard app.editRules({ $0.append(draft) }) else { return }
                         if draft.action == .preview { app.mode = "Automatic" }
                         draft = Rule()
                     }.disabled(!draft.valid).buttonStyle(.borderedProminent)
                 }
             }
+            if let message = app.rulesError { Text(message).foregroundStyle(.orange) }
             Section("First matching rule wins") {
                 if app.rules.isEmpty { Text("No rules yet. Hold Option when opening a link to bypass rules.").foregroundStyle(.secondary) }
                 ForEach(app.rules) { rule in
@@ -163,10 +177,24 @@ struct SettingsView: View {
                         }
                         Spacer()
                         Button("Move up", systemImage: "arrow.up") {
-                            if let i = app.rules.firstIndex(where: { $0.id == rule.id }), i > 0 { app.rules.swapAt(i, i - 1) }
+                            app.editRules { rules in
+                                if let i = rules.firstIndex(where: { $0.id == rule.id }), i > 0 { rules.swapAt(i, i - 1) }
+                            }
                         }.disabled(rule.id == app.rules.first?.id)
-                        Button("Delete", systemImage: "trash") { app.rules.removeAll { $0.id == rule.id } }
+                        Button("Delete", systemImage: "trash") {
+                            app.editRules { $0.removeAll { $0.id == rule.id } }
+                        }
                     }.labelStyle(.iconOnly)
+                }
+            }
+            Section("Command line") {
+                LabeledContent("Manage rules from Terminal or a local AI agent") {
+                    Button("Copy help command") {
+                        guard let path = Bundle.main.executablePath else { return }
+                        let escaped = path.replacingOccurrences(of: "'", with: "'\\''")
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("'\(escaped)' rules --help", forType: .string)
+                    }
                 }
             }
         }.formStyle(.grouped)

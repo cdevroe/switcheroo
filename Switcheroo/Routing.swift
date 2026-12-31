@@ -24,7 +24,7 @@ enum Action: String, Codable, CaseIterable {
     var needsProfile: Bool { self == .open || self == .suggest }
 }
 
-struct Rule: Codable, Identifiable {
+struct Rule: Codable, Identifiable, Equatable {
     var id = UUID()
     var site = ""
     var path = ""
@@ -57,6 +57,14 @@ struct Visit: Codable, Identifiable {
 }
 
 enum Routing {
+    static func decision(_ link: Link, rules: [Rule], profiles: [String], mode: String) -> Rule {
+        let choice = decision(link, rules: rules, profiles: profiles, previewFirst: mode == "Preview first")
+        if choice.action == .preview && mode != "Automatic" && rules.contains(where: { $0.id == choice.id }) {
+            return Rule()
+        }
+        return choice
+    }
+
     static func decision(_ link: Link, rules: [Rule], profiles: [String], previewFirst: Bool) -> Rule {
         if link.forcePicker || link.handoff != nil || link.sensitive { return Rule() }
         if let match = rules.first(where: { $0.matches(link) }) {

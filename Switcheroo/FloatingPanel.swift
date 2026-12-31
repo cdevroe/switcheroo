@@ -14,7 +14,14 @@ final class FloatingPanel: NSPanel {
         isReleasedWhenClosed = false
         let host = NSHostingView(rootView: ProfilePickerView(app: app))
         host.sizingOptions = []
+        // Clip the entire backing surface, including the glass effect's
+        // rectangular overflow. AppKit draws the shadow outside this mask.
+        host.wantsLayer = true
+        host.layer?.cornerRadius = PickerAppearance.radius
+        host.layer?.cornerCurve = .continuous
+        host.layer?.masksToBounds = true
         contentView = host
+        hasShadow = true
     }
 
     func present(expanded: Bool) {
@@ -30,6 +37,7 @@ final class FloatingPanel: NSPanel {
         }
         NSApp.activate()
         makeKeyAndOrderFront(nil)
+        invalidateShadow()
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }

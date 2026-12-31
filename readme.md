@@ -7,7 +7,7 @@
 
 Choose which Safari profile gets a link from Mail, Slack, Messages, or another Mac app. Press Space to read a page in a temporary window. Press Escape to dismiss it.
 
-This branch contains the **1.3.0 development build**, modified December 30, 2026. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
+This branch contains the **1.3.0 development build**, modified December 31, 2026. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
 
 ## Set up
 
@@ -31,12 +31,43 @@ Upgrading from 1.2 does not modify the old profile settings or close old pinned 
 
 ## Using the picker
 
+- Under **Settings → General → Appearance**, choose **Clear** for more transparency, **Regular** for the default glass, or **Solid** for an opaque background. macOS Reduce Transparency overrides this setting with Solid. Use **Try a link** to compare them.
 - Use ↑ and ↓ with Return, or 1–9, to open a link. Hold Option when opening the original link to bypass automatic actions. Incoming links wait in order.
 - Space opens a separate, nonpersistent WebKit session. Use ⌘P to toggle it, ⌘1–9 to open the current preview URL, and Escape to dismiss. ⌘C copies the link in the compact picker. A preview contacts the website and does not inherit Safari logins.
 - **Picker first** waits for a choice unless a routing rule opens or suggests a profile. **Preview first** previews unmatched links. **Automatic** previews links matched by Preview rules. Adding a Preview rule selects Automatic.
 - **Rules** match a domain, case-sensitive URL path prefix and/or source app bundle ID. Use an exact host such as github.com, or *.example.org for subdomains. /organization/ matches paths beginning with that prefix. The first matching rule wins. When macOS does not report the source app, app-specific rules cannot match.
 - **History** is off by default. If enabled, up to 500 URLs, times, source apps and outcomes are kept in local preferences for 1, 7 or 30 days. Exclusions include subdomains. Three consistent manual choices for the same host and source produce a suggestion. Turning history off clears it.
 - In Safari use the toolbar button or ⌘⌥S to reopen a page in another profile. Right-click a link to send it to the picker. **Move Tab to Another Profile** on the page requests closure of the original after confirmation. Pinned tabs stay open. Moving transfers the URL only. Unsaved edits and page state cannot transfer.
+
+## Manage rules from Terminal or an AI agent
+
+An agent with local shell access can use the CLI built into the Mac app. No MCP server or background service is required. In **Settings → Rules**, click **Copy help command** for the installed app's full path. Open Switcheroo and click **Refresh** in General after changing Safari profiles. The CLI uses the last successful scan of regular profile names.
+
+For an app installed in Applications, try these commands in a shell. Replace Work with a name from `profiles`.
+
+```sh
+switcheroo() { /Applications/Switcheroo.app/Contents/MacOS/Switcheroo "$@"; }
+switcheroo profiles
+switcheroo rules list
+switcheroo rules add --domain example.org --action suggest --profile Work --dry-run
+switcheroo rules add --domain example.org --action suggest --profile Work
+switcheroo rules test https://example.org/news/ --app com.apple.mail
+switcheroo rules --help
+```
+
+For agents running in separate shells, pass the full executable path or save this launcher as `switcheroo` in a directory on your PATH and make it executable. A symlink to the app binary can cause macOS to use a different preferences domain.
+
+```sh
+#!/bin/sh
+if [ "$#" -eq 0 ]; then set -- --help; fi
+exec /Applications/Switcheroo.app/Contents/MacOS/Switcheroo "$@"
+```
+
+Commands return JSON. Use `rules list` to find a rule's UUID, then `rules update UUID --profile NAME`, `rules move UUID 1` or `rules remove UUID`. All edits accept `--dry-run` and return the proposed list. An identical add is safe to repeat. Conflicting actions on the same filters require an update. Saved changes appear in Settings.
+
+Use `--domain`, `--app` or both, optionally with `--path /prefix/`. Quote wildcards like `'*.example.org'` and add a separate rule for the bare domain. Start with `suggest` to highlight a profile and wait for a choice. `open` can send a link immediately, even in Picker first. `ask` always shows the picker. To add a `preview` rule from the CLI, first set the app to Automatic.
+
+`rules test` simulates an incoming link without contacting the site, opening Safari or consulting history. Use example URLs, since shells can retain arguments. A local agent can read rule filters and profile names, and can change future routing. Review proposed changes before allowing it to save.
 
 ## How routing works
 
@@ -71,7 +102,9 @@ Run the fast checks from the repository root with Swift and Node.js 20 or later.
 ```sh
 swiftc Switcheroo/Bridge.swift Switcheroo/Routing.swift Tests/main.swift -o /tmp/SwitcherooRoutingTests
 /tmp/SwitcherooRoutingTests
-swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Switcheroo/{AppDelegate,Bridge,FloatingPanel,KeyDownListener,Preview,ProfilePickerView,Routing,SafariRouter,SettingsView}.swift Tests/ExtensionStatus.swift -o /tmp/SwitcherooStatusTests
+swiftc -parse-as-library Switcheroo/{Bridge,Routing,RulesCLI}.swift Tests/RulesCLITests.swift -o /tmp/SwitcherooRulesTests
+/tmp/SwitcherooRulesTests
+swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Switcheroo/{AppDelegate,Bridge,FloatingPanel,KeyDownListener,Preview,ProfilePickerView,Routing,RulesCLI,SafariRouter,SettingsView}.swift Tests/ExtensionStatus.swift -o /tmp/SwitcherooStatusTests
 /tmp/SwitcherooStatusTests
 node --test Tests/extension.test.js
 ```
@@ -94,7 +127,8 @@ Report reproducible problems and feature ideas in [GitHub Issues](https://github
 **1.3.0 — development**
 
 - Safari menu discovery and optional extension pairing
-- Liquid Glass picker, temporary previews and queued links
+- Clear, Regular and Solid picker backgrounds, temporary previews and queued links
+- Local CLI for listing profiles, editing rules and testing matches
 - Rules, opt-in local history, profile suggestions and guarded tab moves
 
 **1.2.0 - July 19, 2025**
