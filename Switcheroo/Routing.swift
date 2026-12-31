@@ -54,6 +54,19 @@ struct Visit: Codable, Identifiable {
     let outcome: String
     var date = Date()
     var choice: String?
+
+    static func search(_ visits: [Visit], for query: String) -> [Visit] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace })
+        guard !terms.isEmpty else { return visits }
+        return visits.filter { visit in
+            let raw = visit.url.absoluteString
+            let fields = [raw, raw.removingPercentEncoding ?? raw, visit.source, visit.appID,
+                          visit.outcome, visit.choice ?? ""]
+            return terms.allSatisfy { term in
+                fields.contains { $0.localizedStandardContains(String(term)) }
+            }
+        }
+    }
 }
 
 enum Routing {

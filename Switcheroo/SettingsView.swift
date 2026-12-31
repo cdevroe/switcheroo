@@ -31,11 +31,49 @@ struct SafariAccessGuide: View {
     }
 }
 
+private struct UpdateControls: View {
+    @ObservedObject var updates: Updates
+
+    var body: some View {
+        HStack {
+            Text("Version " + Updates.displayVersion).foregroundStyle(.secondary)
+            Spacer()
+            Button(updates.checking ? "Checking…" : "Check for Updates…") { updates.checkNow() }
+                .disabled(updates.checking)
+        }
+        .alert("Software Update", isPresented: Binding(
+            get: { updates.message != nil },
+            set: { if !$0 { updates.message = nil } }
+        )) {
+            Button("OK") { updates.message = nil }
+        } message: {
+            Text(updates.message ?? "")
+        }
+    }
+}
+
+private struct HelpLink: View {
+    let title: String
+    let page: String
+    var body: some View {
+        Button(title) {
+            let url = URL(string: Updates.repository + "/blob/main/docs/" + page + ".md")!
+            // Opening the default browser would send the help link back to us.
+            if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: SafariRouter.safariID) {
+                NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }.buttonStyle(.link)
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var app: AppDelegate
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var draft = Rule()
     @State private var query = ""
+    @FocusState private var searching: Bool
     @State private var clearing = false
     @State private var extensionError: String?
 
@@ -50,6 +88,14 @@ struct SettingsView: View {
             case .rules: rules
             case .history: history
             }
+            Divider()
+            HStack(spacing: 14) {
+                HelpLink(title: "Getting Started", page: "getting-started")
+                HelpLink(title: "User Guide", page: "guide")
+                Divider().frame(height: 14)
+                UpdateControls(updates: app.updates)
+            }
+            .font(.callout).padding(.horizontal, 18).padding(.vertical, 10)
         }
         .frame(minWidth: 590, minHeight: 480)
     }
@@ -91,6 +137,15 @@ struct SettingsView: View {
                     Text("Reduce Transparency is on in macOS. The picker uses a solid background.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
+            }
+            Section("Software updates") {
+                Toggle("Automatically check for updates", isOn: Binding(
+                    get: { app.updates.automatic }, set: { app.updates.automatic = $0 }
+                ))
+                Text(Updates.beta > 0
+                     ? "Check GitHub daily for newer betas of this version and stable releases. You choose when to install."
+                     : "Check GitHub daily for stable releases. You choose when to install.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Section("Safari profiles") {
                 if !app.hasSafariAccess {
@@ -200,13 +255,9 @@ struct SettingsView: View {
         }.formStyle(.grouped)
     }
 
-    private var filtered: [Visit] {
-        app.visits.filter { visit in
-            query.isEmpty || [visit.url.absoluteString, visit.source, visit.outcome, visit.appID].contains { $0.localizedCaseInsensitiveContains(query) }
-        }
-    }
     private var history: some View {
-        VStack(spacing: 12) {
+        let filtered = Visit.search(app.visits, for: query)
+        return VStack(spacing: 12) {
             HStack {
                 Picker("Keep history", selection: $app.days) {
                     Text("Off").tag(0)
@@ -220,7 +271,24 @@ struct SettingsView: View {
             Text("Saved locally, up to 500 links. After three matching choices, Switcheroo suggests that profile. Turning history off clears it.")
                 .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             TextField("Excluded domains, separated by commas", text: $app.exclusions)
-            TextField("Search links, apps, or profiles", text: $query).textFieldStyle(.roundedBorder)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search links, apps, or profiles", text: $query)
+                    .textFieldStyle(.plain).focused($searching)
+                    .onExitCommand { query = "" }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") {
+                        query = ""
+                        searching = true
+                    }.labelStyle(.iconOnly).buttonStyle(.plain)
+                }
+                Text("\(filtered.count) of \(app.visits.count)")
+                    .monospacedDigit().foregroundStyle(.secondary).font(.callout)
+            }
+            .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(searching ? Color.accentColor : .clear, lineWidth: 2))
+            .background(Button("Find") { searching = true }.keyboardShortcut("f").hidden())
+            .onAppear { searching = true }
             List(filtered) { visit in
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -243,7 +311,7 @@ struct SettingsView: View {
             }
             .overlay {
                 if filtered.isEmpty {
-                    ContentUnavailableView(app.days == 0 ? "History is off" : "No matching links", systemImage: "clock")
+                    ContentUnavailableView(app.days == 0 ? "History is off" : (app.visits.isEmpty ? "No links yet" : "No matching links"), systemImage: "clock")
                 }
             }
         }

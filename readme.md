@@ -7,27 +7,15 @@
 
 Choose which Safari profile gets a link from Mail, Slack, Messages, or another Mac app. Press Space to read a page in a temporary window. Press Escape to dismiss it.
 
-This branch contains the **1.3.0 development build**, modified December 31, 2026. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
+This branch contains **Switcheroo 2.0.0 beta 1** for Intel and Apple silicon Macs. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
+
+[Getting Started](docs/getting-started.md) · [User Guide](docs/guide.md) · [Beta release notes](releases/2.0.0-beta.1.md)
 
 ## Set up
 
-1. Use macOS 14 or later with at least two Safari profiles. Open Switcheroo from Applications. Its menu bar icon opens settings, history, or a link from the clipboard.
-2. Click **Open Privacy & Security…** in Switcheroo. On macOS 27.3 or later, Switcheroo requests control of Safari only and opens **System & App Protection Override**.
-   - If Switcheroo is missing, click **+** and select **Switcheroo** under **Recently Requested**. You can also use **Choose App…** and select Switcheroo in Applications. Click **Choose Apps** to limit access to Safari.
-   - If Switcheroo is already listed, double-click its row to see the apps it can control.
-   - If Safari is missing, click the second **+**, select **Safari** from Applications and click **Add**. Authenticate in System Settings when prompted.
-   - Next to Safari, keep **Ask First** for temporary approval or choose **Always** for ongoing use. Click **Done**. Switcheroo checks for approval for two minutes and tries again when you return. Click **Check again** to request a fresh menu read. If macOS prompts, approve control of Safari.
-   - On macOS 27.0–27.2, look for **Device Control and Data Access**. On older systems, look for **Accessibility**. Enable Switcheroo there. Earlier macOS versions offer broader access than the Safari-only option in 27.3.
-3. Click **Try a link** and choose a profile. The first time Switcheroo needs to control a Safari window, macOS may ask separately for **Automation**. Allow Safari. If previously denied, click **Open Automation…**, expand Switcheroo, enable Safari, and try that profile again. Confirm that example.com lands in the expected window.
-4. **Optional.** To send tabs and links from within Safari, click **Safari Extensions…** in Switcheroo. The extension uses tabs, context menus and native messaging. It does not inject page scripts.
-   - In Safari → Settings → Extensions, click the checkbox beside **Switcheroo** with your mouse or trackpad. Selecting the name only shows details. Safari can reject clicks made by automation.
-   - Check the **Profiles** section of the extension details. If a regular profile is missing, click **Manage Profiles…**, select the profile and check **Switcheroo** in its **Extensions** tab. Use the main Extensions pane for the default profile.
-   - To check the extension, open example.com in Safari and click the Switcheroo toolbar button. The picker should show Safari as the source. If Safari asks for website access, you can allow just the test site for one day. When upgrading from a version signed by a different developer, macOS may request permission to use the previous extension’s data.
-5. Choose Switcheroo as your default web browser in System Settings → Desktop & Dock when ready. Some apps open links directly or use an embedded browser and bypass this setting.
+Download the ZIP from [GitHub Releases](https://github.com/cdevroe/switcheroo/releases), move Switcheroo to Applications and open it. Use macOS 14 or later with at least two Safari profiles. Follow [Getting Started](docs/getting-started.md) to approve Safari control, test a link, enable the optional extension and set the default browser.
 
-To test **Reuse matching Safari windows**, use **Try a link** twice with the same profile. The second link should open in a new tab in the same window. **Window found** means Switcheroo identified a visible Safari window. **Extension paired** means the extension confirmed its profile identifier. The picker can reuse a verified window even if the extension is off.
-
-Upgrading from 1.2 does not modify the old profile settings or close old pinned tabs. Verify routing before removing your own pins. Switching signing teams can require macOS to ask for access again.
+Switcheroo checks GitHub daily for updates while running. Beta builds receive later betas of the same version and the stable release. Use **Check for Updates…** in the menu bar or Settings to check manually. You can disable scheduled checks in General. See [Updates](docs/guide.md#updates) for details.
 
 ## Using the picker
 
@@ -36,7 +24,7 @@ Upgrading from 1.2 does not modify the old profile settings or close old pinned 
 - Space opens a separate, nonpersistent WebKit session. Use ⌘P to toggle it, ⌘1–9 to open the current preview URL, and Escape to dismiss. ⌘C copies the link in the compact picker. A preview contacts the website and does not inherit Safari logins.
 - **Picker first** waits for a choice unless a routing rule opens or suggests a profile. **Preview first** previews unmatched links. **Automatic** previews links matched by Preview rules. Adding a Preview rule selects Automatic.
 - **Rules** match a domain, case-sensitive URL path prefix and/or source app bundle ID. Use an exact host such as github.com, or *.example.org for subdomains. /organization/ matches paths beginning with that prefix. The first matching rule wins. When macOS does not report the source app, app-specific rules cannot match.
-- **History** is off by default. If enabled, up to 500 URLs, times, source apps and outcomes are kept in local preferences for 1, 7 or 30 days. Exclusions include subdomains. Three consistent manual choices for the same host and source produce a suggestion. Turning history off clears it.
+- **History** is off by default. Search as you type across links, apps, outcomes and profiles. Combine words to narrow results. If enabled, up to 500 URLs, times, source apps and outcomes are kept in local preferences for 1, 7 or 30 days. Exclusions include subdomains. Three consistent manual choices for the same host and source produce a suggestion. Turning history off clears it.
 - In Safari use the toolbar button or ⌘⌥S to reopen a page in another profile. Right-click a link to send it to the picker. **Move Tab to Another Profile** on the page requests closure of the original after confirmation. Pinned tabs stay open. Moving transfers the URL only. Unsaved edits and page state cannot transfer.
 
 ## Manage rules from Terminal or an AI agent
@@ -95,7 +83,7 @@ Edit [Switcheroo.icon](Switcheroo/Switcheroo.icon) in Icon Composer. Its two SVG
 
 Use Xcode with the macOS 27.3 SDK or newer. Open Switcheroo.xcodeproj, choose a signing team for both targets and select the Switcheroo scheme. The application and extension need the same team-prefixed app group. If you change identifiers, keep the extension identifier equal to the app identifier followed by .Extension.
 
-For local testing with Developer ID, sign both targets with the hardened runtime and secure timestamps. Submit the zipped app to Apple with `xcrun notarytool submit`, wait for acceptance, then run `xcrun stapler staple` on the app before installing it. Verify that the notarization log includes both the app and the embedded extension. Launch the installed copy and check Safari → Settings → Extensions. A listing in `pluginkit` alone does not confirm that Safari offers the extension.
+The app uses [Sparkle](https://sparkle-project.org/) for signed updates. Xcode resolves its pinned Swift package. See [Releasing Switcheroo](docs/releasing.md) for Developer ID signing, notarization, release notes, packaging and draft releases.
 
 Run the fast checks from the repository root with Swift and Node.js 20 or later.
 
@@ -104,8 +92,14 @@ swiftc Switcheroo/Bridge.swift Switcheroo/Routing.swift Tests/main.swift -o /tmp
 /tmp/SwitcherooRoutingTests
 swiftc -parse-as-library Switcheroo/{Bridge,Routing,RulesCLI}.swift Tests/RulesCLITests.swift -o /tmp/SwitcherooRulesTests
 /tmp/SwitcherooRulesTests
-swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Switcheroo/{AppDelegate,Bridge,FloatingPanel,KeyDownListener,Preview,ProfilePickerView,Routing,RulesCLI,SafariRouter,SettingsView}.swift Tests/ExtensionStatus.swift -o /tmp/SwitcherooStatusTests
-/tmp/SwitcherooStatusTests
+work=$(mktemp -d)
+xcodebuild -project Switcheroo.xcodeproj -scheme Switcheroo -derivedDataPath "$work" -resolvePackageDependencies
+framework="$work/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64"
+flags=(-target "$(uname -m)-apple-macosx14.0" -parse-as-library -F "$framework" -Xlinker -rpath -Xlinker "$framework")
+swiftc "${flags[@]}" Switcheroo/Updates.swift Tests/ReleaseTests.swift -o "$work/ReleaseTests"
+"$work/ReleaseTests"
+swiftc "${flags[@]}" Switcheroo/{AppDelegate,Bridge,FloatingPanel,KeyDownListener,Preview,ProfilePickerView,Routing,RulesCLI,SafariRouter,SettingsView,Updates}.swift Tests/ExtensionStatus.swift -o "$work/StatusTests"
+"$work/StatusTests"
 node --test Tests/extension.test.js
 ```
 
@@ -124,7 +118,9 @@ Report reproducible problems and feature ideas in [GitHub Issues](https://github
 
 ## Version history
 
-**1.3.0 — development**
+**2.0.0 beta 1**
+
+- Live history search, in-app help links and signed updates from GitHub Releases
 
 - Safari menu discovery and optional extension pairing
 - Clear, Regular and Solid picker backgrounds, temporary previews and queued links

@@ -69,3 +69,16 @@ assert(bridge.read(ticket.id, route: true) == nil)
 bridge.purge()
 assert(!FileManager.default.fileExists(atPath: root.appendingPathComponent(ticket.id.uuidString + ".route").path))
 print("Routing, profile labels, privacy, history and handoff checks passed.")
+
+let cafe = Visit(url: URL(string: "https://example.org/caf%C3%A9%20menu")!, source: "Chat",
+                 appID: "org.example.chat", outcome: "Previewed", choice: "Personal")
+let saved = [visit, cafe]
+assert(Visit.search(saved, for: "   ").count == 2)
+for count in 1..."github".count {
+    assert(Visit.search(saved, for: String("github".prefix(count))).first?.id == visit.id)
+}
+assert(Visit.search(saved, for: "  MAIL  work swift ").map(\.id) == [visit.id])
+assert(Visit.search(saved, for: "café MENU Personal org.example").map(\.id) == [cafe.id])
+assert(Visit.search(saved, for: "chat work").isEmpty)
+assert(Visit.search(saved, for: "preview").count == 1)
+print("Live history search checks passed.")

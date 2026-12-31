@@ -8,6 +8,7 @@ enum SectionTab: String, CaseIterable {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     let router = SafariRouter()
+    let updates = Updates()
     private let defaults = UserDefaults.standard
     private var status: NSStatusItem?
     private var settings: NSWindow?
@@ -103,7 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         item.button?.image = NSImage(systemSymbolName: "arrow.triangle.swap", accessibilityDescription: "Switcheroo")
         let menu = NSMenu()
         for (title, action) in [("Open Clipboard Link", #selector(clipboard)), ("History…", #selector(history)),
-                                ("Settings…", #selector(showSettings)), ("Quit Switcheroo", #selector(quit))] {
+                                ("Settings…", #selector(showSettings)), ("Check for Updates…", #selector(checkForUpdates)),
+                                ("Quit Switcheroo", #selector(quit))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
         item.menu = menu
@@ -111,14 +113,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.consume(event) == true ? nil : event
         }
+        updates.checkIfDue()
         Bridge.shared?.purge()
         prune()
         Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.prune(); Bridge.shared?.purge() }
+            Task { @MainActor in self?.prune(); self?.updates.checkIfDue(); Bridge.shared?.purge() }
         }
         updateStatus()
         initialLaunch = false
         if queue.isEmpty { showSettings() } else { process() }
+    }
+
+    @objc private func checkForUpdates() {
+        showSettings()
+        updates.checkNow()
     }
 
     @objc nonisolated private func rulesChanged(_ notification: Notification) {
