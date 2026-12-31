@@ -1,0 +1,102 @@
+{
+  "groups": [
+    {
+      "name": "Switch",
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "Southwest.svg",
+          "name": "Southwest",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.28,1.0,0.95,1",
+                  "extended-srgb:0.20,0.675,1,1"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "Northeast.svg",
+          "name": "Northeast",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.28,1.0,0.95,1",
+                  "extended-srgb:0.20,0.675,1,1"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.72
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.51
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.017,0.870,0.843,1.000",
+          "extended-srgb:0.069,0.136,0.510,1.000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.35,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.65,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "extended-srgb:0.024,0.06,0.15,1"
+      }
+    }
+  ]
+}

@@ -1,71 +1,25 @@
-//
-//  KeyDownListener.swift
-//  Switcheroo
-//
-//  Created by Zhenyi Tan on 9/1/25.
-//
+import AppKit
 
-import SwiftUI
-
-
-struct KeyDownListener: NSViewRepresentable {
-
-    @Binding var selectedIndex: Int
-    let profiles: [Dictionary<String, String>.Element]
-    let url: URL
-    let opener: (String, String) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        let nsView = NSView()
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            context.coordinator.keyDown(with: event)
-            return nil
+extension AppDelegate {
+    func consume(_ event: NSEvent) -> Bool {
+        guard event.window is FloatingPanel, !busy else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let key = event.charactersIgnoringModifiers ?? ""
+        if event.keyCode == 53 || (flags.contains(.command) && key == "w") { dismiss(); return true }
+        if flags.contains(.command) && key == "p" { togglePreview(); return true }
+        // Leave typing, shortcuts and selection in the web view alone.
+        if preview != nil && !flags.contains(.command) { return false }
+        if flags.contains(.command) && key == "c" && preview == nil { copyLink(); return true }
+        if let number = Int(key), (1...9).contains(number) { open(number - 1); return true }
+        guard !flags.contains(.command), !flags.contains(.control), !flags.contains(.option) else { return false }
+        switch event.keyCode {
+        case 49: togglePreview()
+        case 36, 76: open(selected)
+        case 126, 125:
+            let count = profiles.count
+            if count > 0 { selected = (selected + (event.keyCode == 126 ? count - 1 : 1)) % count }
+        default: return false
         }
-        return nsView
+        return true
     }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-
-    class Coordinator: NSObject {
-
-        var parent: KeyDownListener
-
-        init(_ parent: KeyDownListener) {
-            self.parent = parent
-        }
-
-        @objc func keyDown(with event: NSEvent) {
-            switch event.keyCode {
-            case 126: // Up arrow
-                parent.selectedIndex = (parent.selectedIndex - 1 + parent.profiles.count) % parent.profiles.count
-
-            case 125: // Down arrow
-                parent.selectedIndex = (parent.selectedIndex + 1) % parent.profiles.count
-
-            case 18...26: // 1-9
-                let index = Int(event.keyCode - 18)
-                if index < parent.profiles.count {
-                    let profile = parent.profiles[index]
-                    parent.opener(parent.url.absoluteString, profile.value)
-                }
-
-            case 36: // Enter
-                let profile = parent.profiles[parent.selectedIndex]
-                parent.opener(parent.url.absoluteString, profile.value)
-
-            case 53: // Escape
-                NSApplication.shared.terminate(nil)
-
-            default:
-                break
-            }
-        }
-
-    }
-
 }

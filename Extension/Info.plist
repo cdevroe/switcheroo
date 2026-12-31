@@ -5,34 +5,13 @@
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
-		<string>com.apple.Safari.extension</string>
+		<string>com.apple.Safari.web-extension</string>
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).SafariExtensionHandler</string>
-		<key>SFSafariContentScript</key>
-		<array>
-			<dict>
-				<key>Script</key>
-				<string>script.js</string>
-			</dict>
-		</array>
-		<key>SFSafariToolbarItem</key>
-		<dict>
-			<key>Action</key>
-			<string>Command</string>
-			<key>Identifier</key>
-			<string>com.andadinosaur.Switcheroo.SwitchButton</string>
-			<key>Image</key>
-			<string>Switch.pdf</string>
-			<key>Label</key>
-			<string>Switch to Profile</string>
-		</dict>
-		<key>SFSafariWebsiteAccess</key>
-		<dict>
-			<key>Level</key>
-			<string>All</string>
-		</dict>
 	</dict>
 	<key>NSHumanReadableDescription</key>
-	<string>Switch tabs from one Safari profile to another.</string>
+	<string>Reopen tabs and links in another Safari profile and reuse paired windows.</string>
+	<key>RoutingGroup</key>
+	<string>$(DEVELOPMENT_TEAM).com.switcheroo.routing</string>
 </dict>
 </plist>
