@@ -5,17 +5,20 @@
 
 # Switcheroo
 
-Choose which Safari profile gets a link from Mail, Slack, Messages, or another Mac app. Press Space to read a page in a temporary window. Press Escape to dismiss it.
+Choose which Safari profile opens a link from Mail, Slack, Messages, or another Mac app.
 
-This branch contains **Switcheroo 2.0.0 beta 1** for Intel and Apple silicon Macs. It replaces the pinned-tab setup with Safari menu discovery and an optional Safari Web Extension. The original project and these changes are distributed under [GPL v3](LICENSE).
+**Switcheroo 2.0 is in public beta.** Version 1.2.0 is the latest stable release.
 
-[Getting Started](docs/getting-started.md) · [User Guide](docs/guide.md) · [Beta release notes](releases/2.0.0-beta.1.md)
+| Download | Profile setup | Help |
+| --- | --- | --- |
+| [Stable 1.2.0 (ZIP)](https://github.com/cdevroe/switcheroo/releases/download/1.2.0/Switcheroo120.zip) | Keep a pinned tab in each profile | [1.2.0 instructions](https://github.com/cdevroe/switcheroo/blob/1.2.0/readme.md#instructions) |
+| [2.0.0 beta 1 (ZIP)](https://github.com/cdevroe/switcheroo/releases/download/2.0.0-beta.1/Switcheroo-2.0.0-beta.1.zip) | Discover profiles automatically | [Getting Started](docs/getting-started.md) · [User Guide](docs/guide.md) · [Release notes](releases/2.0.0-beta.1.md) |
 
-## Set up
+The beta checks GitHub daily while running and offers later 2.0.0 betas and the final 2.0.0 release. You choose when to install. Use **Check for Updates…** in the menu bar or Settings to check manually. See [Updates](docs/guide.md#updates) for details.
 
-Download the ZIP from [GitHub Releases](https://github.com/cdevroe/switcheroo/releases), move Switcheroo to Applications and open it. Use macOS 14 or later with at least two Safari profiles. Follow [Getting Started](docs/getting-started.md) to approve Safari control, test a link, enable the optional extension and set the default browser.
+## Set up the 2.0 beta
 
-Switcheroo checks GitHub daily for updates while running. Beta builds receive later betas of the same version and the stable release. Use **Check for Updates…** in the menu bar or Settings to check manually. You can disable scheduled checks in General. See [Updates](docs/guide.md#updates) for details.
+Use macOS 14 or later on an Intel or Apple silicon Mac with at least two Safari profiles. Quit any older copy, unzip the beta and move Switcheroo to Applications. Follow [Getting Started](docs/getting-started.md) to approve Safari control, test a link, enable the optional extension and set the default browser. If you're upgrading from 1.2.0, keep your pinned tabs until you've tested the beta.
 
 ## Using the picker
 
@@ -106,6 +109,10 @@ node --test Tests/extension.test.js
 The extension status test simulates a background reply during a UI event. To check the fix in the app, click **Try a link**, switch to another app, then click **Preview** directly in the floating picker. Verify that example.com loads and you can hide and reopen the preview.
 
 The JavaScript tests use a simulated Safari API. Before shipping, test with two actual profiles. Check a cold Safari launch, a closed profile, a second link after pairing, multiple windows, pinned tabs and Tab Groups, permission denial, canceled moves and a renamed profile. Verify that links never go to the last-used profile silently. Check that manual links from two apps have the expected sender and that one-time links wait for a choice.
+
+## License
+
+Switcheroo is distributed under [GPL v3](LICENSE).
 
 ## Contributors
 
